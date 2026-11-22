@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timezone
-from typing import AsyncIterator, Iterator
+from typing import Any, AsyncIterator, Iterator
 from urllib.parse import urlencode
 
 import scrapy
@@ -22,9 +22,12 @@ class HackernewsScaperSpider(scrapy.Spider):
 
     ROOT_URL = "https://hn.algolia.com/api/v1/search_by_date"
 
-    # has to be in ISO 8601
+    # dates have to be in ISO 8601
     START_DATE = "2025-01-01"
-    END_DATE = "2026-11-01"
+    # TODO: needs to fix issue with UNIX date:
+    # - current behavior: have to add another day to the current date to get latest data
+    # - wanted behavior: choose current date and get the latest posts anyway
+    END_DATE = "2026-11-21"
 
     HIT_PER_PAGES = 1000  # algolia caps 1000 response per API request
 
@@ -63,7 +66,7 @@ class HackernewsScaperSpider(scrapy.Spider):
 
     def parse(
         self, response: Response, start_timestamp: int, end_timestamp: int
-    ) -> Iterator:
+    ) -> Iterator[dict[str, Any] | Request]:
         """scrapy's standard parse function that:
         - Check API response
         - Split API response into multiple small timestamp to bypass Algolia limit
@@ -106,7 +109,8 @@ class HackernewsScaperSpider(scrapy.Spider):
             }
 
     def _iso_dates_to_unix_timestamps(self) -> tuple[int, int]:
-        """Convert ISO start_date and end_date to UNIX for API call to HN's Algolia endpoints"""
+        """Helper: Convert ISO8601 start_date and end_date to UNIX format
+        for API call to HN's Algolia endpoints"""
 
         start_dt = datetime.fromisoformat(self.START_DATE.replace("Z", "+00:00"))
         end_dt = datetime.fromisoformat(self.END_DATE.replace("Z", "+00:00"))
