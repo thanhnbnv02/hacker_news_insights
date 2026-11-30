@@ -18,7 +18,11 @@ import pandas as pd
 # Title features
 # ---------------------------------------------------------------------------
 
+# First match wins, so 'HN Who' must come before 'Ask HN' (its titles start with "Ask HN:").
 PREFIX_PATTERNS = {
+    # Monthly threads: "Ask HN: Who is hiring? (Dec 2026)", "Ask HN: Who wants to be hired? (...)",
+    # "Ask HN: Freelancer? Seeker of freelancer? (...)"
+    'HN Who':    r'ask hn\s*:?\s*(?:who is hiring|who wants to be hired|freelancer\?\s*seeker of freelancer)',
     'Show HN':   r'show hn\b',
     'Ask HN':    r'ask hn\b',
     'Tell HN':   r'tell hn\b',
@@ -35,11 +39,18 @@ TAG_PATTERNS = {
 # ties go to the topic listed first (so specific topics come before generic ones);
 # no hits -> 'Other'.
 TOPIC_KEYWORDS = {
+    # Listed first so "X, creator of Python, has died" goes here and not to Programming.
+    'Obituary':       ['dies', 'died', 'has died', 'passed away', 'dead at', 'obituary', 'in memoriam',
+                       'r.i.p'],
+    # Only specific AI terms: single words like 'model', 'agent', 'intelligence', 'prompt'
+    # also mean business model, real estate agent, CIA intelligence, ... so only phrases are used.
     'AI/ML':          ['ai', 'a.i', 'llm', 'llms', 'gpt', 'gpt-4', 'gpt-5', 'chatgpt', 'openai', 'anthropic',
                        'claude', 'gemini', 'llama', 'mistral', 'deepseek', 'copilot', 'mcp', 'agentic',
-                       'machine learning', 'deep learning', 'neural', 'transformer', 'transformers', 'diffusion',
-                       'artificial intelligence', 'intelligence', 'agent', 'agents', 'model', 'models',
-                       'inference', 'rag', 'prompt', 'prompts', 'chatbot', 'embeddings', 'fine-tuning',
+                       'machine learning', 'deep learning', 'neural', 'neural network', 'transformer',
+                       'transformers', 'diffusion', 'artificial intelligence', 'ai model', 'ai models',
+                       'language model', 'language models', 'ai agent', 'ai agents', 'coding agent',
+                       'coding agents', 'prompt engineering', 'prompt injection', 'system prompt',
+                       'inference', 'rag', 'chatbot', 'embeddings', 'fine-tuning',
                        'stable diffusion', 'midjourney', 'robot', 'robots', 'robotics', 'vibe coding'],
     'Crypto':         ['bitcoin', 'crypto', 'cryptocurrency', 'blockchain', 'ethereum', 'nft', 'nfts', 'web3',
                        'stablecoin', 'coinbase', 'ftx', 'solana'],
@@ -51,15 +62,15 @@ TOPIC_KEYWORDS = {
                        'kotlin', 'swift', 'ruby', 'rails', 'php', 'elixir', 'erlang', 'ocaml', 'scala', 'clojure',
                        'compiler', 'programming', 'programmer', 'programmers', 'code', 'coding', 'api', 'apis',
                        'library', 'framework', 'algorithm', 'algorithms', 'debugging', 'debugger', 'refactor',
-                       'refactoring', 'functional', 'language', 'languages', 'type', 'types', 'syntax',
-                       'developer', 'developers', 'dev', 'software engineering', 'testing', 'tests',
-                       'memory', 'performance', 'parser', 'interpreter', 'runtime', 'sdk', 'regex'],
+                       'refactoring', 'functional', 'programming language', 'type system', 'type checker',
+                       'syntax', 'developer', 'developers', 'dev', 'software engineering', 'unit tests',
+                       'memory leak', 'memory safety', 'parser', 'interpreter', 'runtime', 'sdk', 'regex'],
     'Dev Tools':      ['git', 'github', 'gitlab', 'terminal', 'cli', 'editor', 'vim', 'neovim', 'emacs', 'vscode',
                        'vs code', 'ide', 'markdown', 'shell', 'bash', 'zsh', 'command line', 'command-line',
                        'npm', 'package manager', 'linter', 'devtools'],
     'Web':            ['web', 'browser', 'browsers', 'css', 'html', 'react', 'frontend', 'website', 'websites',
-                       'chrome', 'firefox', 'safari', 'http', 'wasm', 'webassembly', 'node', 'nodejs', 'site',
-                       'url', 'dns', 'domain', 'internet', 'online', 'search', 'seo', 'cloudflare', 'cdn'],
+                       'chrome', 'firefox', 'safari', 'http', 'wasm', 'webassembly', 'node', 'nodejs',
+                       'url', 'dns', 'internet', 'search engine', 'seo', 'cloudflare', 'cdn'],
     'Infra/DevOps':   ['linux', 'kubernetes', 'k8s', 'docker', 'aws', 'cloud', 'server', 'servers', 'serverless',
                        'database', 'databases', 'postgres', 'postgresql', 'sqlite', 'sql', 'mysql', 'redis',
                        'devops', 'outage', 'unix', 'kernel', 'infrastructure', 'storage', 'network',
@@ -93,13 +104,14 @@ TOPIC_KEYWORDS = {
                        'archaeologists', 'ancient', 'ocean', 'animals', 'bacteria'],
     'Health/Medicine':['health', 'medical', 'medicine', 'cancer', 'disease', 'diseases', 'drug', 'drugs', 'fda',
                        'vaccine', 'vaccines', 'covid', 'covid-19', 'coronavirus', 'virus', 'pandemic', 'patients',
-                       'hospital', 'doctors', 'sleep', 'diet', 'food', 'obesity', 'alzheimer', "alzheimer's",
-                       'mental health', 'depression', 'exercise', 'heart', 'treatment', 'therapy', 'death',
-                       'dies', 'aging', 'longevity', 'nutrition', 'ozempic'],
-    'Energy/Climate': ['energy', 'solar', 'nuclear', 'oil', 'gas', 'electric', 'electricity', 'ev', 'evs',
+                       'hospital', 'doctors', 'diet', 'food', 'obesity', 'alzheimer', "alzheimer's",
+                       'mental health', 'depression', 'exercise', 'heart disease', 'heart attack', 'treatment',
+                       'therapy', 'aging', 'longevity', 'nutrition', 'ozempic', 'sleep apnea',
+                       'sleep deprivation'],
+    'Energy/Climate': ['energy', 'solar', 'nuclear', 'oil', 'natural gas', 'electric', 'electricity', 'ev', 'evs',
                        'battery storage', 'climate', 'climate change', 'carbon', 'emissions', 'renewable',
-                       'renewables', 'wind', 'power grid', 'grid', 'fusion', 'coal', 'water', 'heat',
-                       'global warming', 'hydrogen', 'environment', 'pollution'],
+                       'renewables', 'wind power', 'power grid', 'fusion', 'coal', 'heat pump', 'heat pumps',
+                       'heatwave', 'drinking water', 'global warming', 'hydrogen', 'environment', 'pollution'],
     'Transport':      ['car', 'cars', 'self-driving', 'autonomous', 'waymo', 'vehicle', 'vehicles', 'flight',
                        'flights', 'airline', 'airlines', 'boeing', 'airbus', 'plane', 'planes', 'aircraft', 'drone',
                        'drones', 'train', 'trains', 'rail', 'bike', 'bikes', 'traffic', 'transit'],
@@ -151,24 +163,35 @@ def _keyword_regex(words):
 
 TOPIC_REGEX = {topic: _keyword_regex(words) for topic, words in TOPIC_KEYWORDS.items()}
 
-# Stuff removed from the title before topic matching (prefix + tags)
-_STRIP_FOR_TOPIC = r'^(?:show|ask|tell|launch) hn\s*:?\s*|' + '|'.join(TAG_PATTERNS.values())
+# Topic used only when no other topic matched (its words like 'built', 'tool', 'app' are so common
+# they would otherwise beat specific topics, e.g. "I built a Rust CLI tool" -> Apps/Tools).
+FALLBACK_TOPIC = 'Apps/Tools'
+
+# Stuff removed from the title before topic matching (prefix + tags).
+# Built from PREFIX_PATTERNS / TAG_PATTERNS so new prefixes or tags are stripped automatically.
+# 'HN Who' is left out: only "Ask HN:" is stripped there, so "Who is hiring" still counts for Career/Work.
+_STRIP_FOR_TOPIC = (r'^(?:' + '|'.join(p for name, p in PREFIX_PATTERNS.items() if name != 'HN Who')
+                    + r')\s*:?\s*|' + '|'.join(TAG_PATTERNS.values()))
 
 
 def engineer_title_features(data: pd.DataFrame, title_col: str = 'title') -> pd.DataFrame:
     """Return a DataFrame (same index as `data`) with engineered title columns:
 
-    - prefix:     'Show HN' / 'Ask HN' / 'Tell HN' / 'Launch HN' / 'Other'
+    - prefix:     'HN Who' / 'Show HN' / 'Ask HN' / 'Tell HN' / 'Launch HN' / 'Other'
+    - is_hn_who:  True for the monthly "Who is hiring?" / "Who wants to be hired?" / "Freelancer?" threads
     - title_tag:  'year' / 'video' / 'pdf', joined with '+' if several, else 'none'
-    - title_len:  number of characters in the (stripped) title
+    - title_len:  number of characters in the title (leading/trailing whitespace removed)
+    - title_words: number of words in the title ("Show HN: I built a tool" -> 6)
     - caps_ratio: share of letters that are uppercase (0.0 if no letters)
-    - main_topic: topic with the most keyword hits, else 'Other'
+    - main_topic: topic with the most keyword hits; FALLBACK_TOPIC only if no other topic matched;
+                  'Other' if nothing matched at all
     """
-    t = data[title_col].fillna('').str.strip()
+    t = data[title_col].fillna('').astype(str).str.strip()
 
     # prefix: first matching pattern at the start of the title wins
     conditions = [t.str.match(p, case=False) for p in PREFIX_PATTERNS.values()]
     prefix = np.select(conditions, list(PREFIX_PATTERNS.keys()), default='Other')
+    is_hn_who = prefix == 'HN Who'
 
     # title_tag: vectorized instead of a row-wise apply
     tag_str = pd.Series('', index=t.index)
@@ -177,8 +200,9 @@ def engineer_title_features(data: pd.DataFrame, title_col: str = 'title') -> pd.
         tag_str = tag_str.where(~hit, tag_str + '+' + name)
     title_tag = tag_str.str.lstrip('+').replace('', 'none')
 
-    # title_len
+    # title_len / title_words
     title_len = t.str.len()
+    title_words = t.str.count(r'\S+')
 
     # caps_ratio: uppercase letters / all letters
     upper = t.str.count(r'[A-Z]')
@@ -191,13 +215,20 @@ def engineer_title_features(data: pd.DataFrame, title_col: str = 'title') -> pd.
         {topic: body.str.count(rx, flags=re.IGNORECASE) for topic, rx in TOPIC_REGEX.items()},
         index=t.index,
     )
-    main_topic = scores.idxmax(axis=1).where(scores.max(axis=1) > 0, 'Other')
+    specific = scores.drop(columns=FALLBACK_TOPIC)
+    main_topic = np.select(
+        [specific.max(axis=1) > 0, scores[FALLBACK_TOPIC] > 0],  # a specific topic matched / only fallback did
+        [specific.idxmax(axis=1), FALLBACK_TOPIC],
+        default='Other',                                           # nothing matched
+    )
 
     return pd.DataFrame(
         {
             'prefix': prefix,
+            'is_hn_who': is_hn_who,
             'title_tag': title_tag,
             'title_len': title_len,
+            'title_words': title_words,
             'caps_ratio': caps_ratio,
             'main_topic': main_topic,
         },
@@ -213,6 +244,7 @@ def engineer_title_features(data: pd.DataFrame, title_col: str = 'title') -> pd.
 # so more specific categories (App Store: 'apps.apple.com') come before broader ones ('apple.com').
 # Subdomains count too: 'blog.github.com' matches 'github.com'.
 # Entries like 'edu' or 'gov' match by ending ('stanford.edu', 'nasa.gov').
+# '*' stands for a 2-letter country code: 'edu.*' matches 'unimelb.edu.au', 'gov.*' matches 'gov.br'.
 URL_ORIGIN = {
     'App Store':      ['apps.apple.com', 'play.google.com', 'chromewebstore.google.com', 'addons.mozilla.org',
                        'marketplace.visualstudio.com', 'producthunt.com'],
@@ -224,18 +256,20 @@ URL_ORIGIN = {
     'Academic':       ['arxiv.org', 'doi.org', 'acm.org', 'ieee.org', 'nature.com', 'science.org',
                        'sciencedirect.com', 'springer.com', 'researchgate.net', 'biorxiv.org', 'medrxiv.org',
                        'ncbi.nlm.nih.gov', 'pnas.org', 'cell.com', 'thelancet.com', 'nejm.org', 'plos.org',
-                       'openreview.net', 'semanticscholar.org', 'ssrn.com', 'edu', 'ac.uk', 'ac.jp'],
+                       'openreview.net', 'semanticscholar.org', 'ssrn.com', 'edu', 'edu.*', 'ac.*'],
     'Video':          ['youtube.com', 'youtu.be', 'vimeo.com', 'twitch.tv', 'tiktok.com', 'dailymotion.com'],
     'Social/Forum':   ['twitter.com', 'x.com', 'reddit.com', 'news.ycombinator.com', 'bsky.app', 'mastodon.social',
                        'lemmy.ml', 'lemmy.world', 'linkedin.com', 'threads.net', 'facebook.com', 'instagram.com',
                        'lobste.rs', 'stackoverflow.com', 'stackexchange.com', 'quora.com', 'discord.com',
                        'discourse.org', 'tildes.net'],
+    # Free hosting where Show HN demos / web apps usually live (not blogs)
+    'Static Hosting': ['github.io', 'gitlab.io', 'pages.dev', 'netlify.app', 'vercel.app', 'notion.site',
+                       'fly.dev', 'onrender.com', 'herokuapp.com', 'replit.app', 'surge.sh', 'glitch.me'],
     'Blog Platform':  ['medium.com', 'substack.com', 'dev.to', 'hashnode.dev', 'wordpress.com', 'blogspot.com',
-                       'ghost.io', 'github.io', 'bearblog.dev', 'write.as', 'tumblr.com', 'notion.site',
-                       'pages.dev', 'netlify.app', 'vercel.app', 'posthaven.com', 'micro.blog'],
+                       'ghost.io', 'bearblog.dev', 'write.as', 'tumblr.com', 'posthaven.com', 'micro.blog'],
     'Wiki/Docs':      ['wikipedia.org', 'wikimedia.org', 'docs.google.com', 'readthedocs.io', 'readthedocs.org',
                        'gitbook.io', 'developer.mozilla.org', 'archive.org', 'archive.ph', 'archive.is'],
-    'Big Tech Blog':  ['blog.google', 'googleblog.com', 'research.google', 'apple.com', 'microsoft.com',
+    'Big Tech':       ['blog.google', 'googleblog.com', 'research.google', 'apple.com', 'microsoft.com',
                        'engineering.fb.com', 'ai.meta.com', 'aws.amazon.com', 'openai.com', 'anthropic.com',
                        'deepmind.google', 'blog.cloudflare.com', 'netflixtechblog.com', 'nvidia.com'],
     'News/Magazine':  ['nytimes.com', 'theguardian.com', 'bbc.com', 'bbc.co.uk', 'reuters.com', 'bloomberg.com',
@@ -252,12 +286,14 @@ URL_ORIGIN = {
                        'dw.com', 'spiegel.de', 'lemonde.fr', 'japantimes.co.jp', 'scmp.com', 'theconversation.com',
                        'bleepingcomputer.com', 'krebsonsecurity.com', 'theintercept.com', 'slate.com',
                        'time.com', 'usatoday.com', 'independent.co.uk', 'telegraph.co.uk'],
-    'Government':     ['gov', 'gov.uk', 'europa.eu', 'mil', 'gc.ca', 'gov.au'],
+    'Government':     ['gov', 'gov.*', 'gob.*', 'gouv.fr', 'bund.de', 'europa.eu', 'mil', 'gc.ca'],
 }
 
 
 def _domain_regex(domains):
-    return r'(?:^|\.)(?:' + '|'.join(re.escape(d) for d in domains) + r')$'
+    # re.escape turns '*' into '\*'; swap that for "any 2-letter country code"
+    parts = [re.escape(d).replace(r'\*', '[a-z]{2}') for d in domains]
+    return r'(?:^|\.)(?:' + '|'.join(parts) + r')$'
 
 
 URL_ORIGIN_REGEX = {origin: _domain_regex(domains) for origin, domains in URL_ORIGIN.items()}
@@ -267,6 +303,7 @@ def engineer_url_features(data: pd.DataFrame, url_col: str = 'url') -> pd.DataFr
     """Return a DataFrame (same index as `data`) with engineered URL columns:
 
     - has_url:          False for HN text posts (Ask HN etc. usually have no link)
+                        and for anything that isn't a real link (no 'https://' etc.)
     - url_domain:       host without 'www.' (e.g. 'github.com'), 'none' if no URL
     - url_tld:          last part of the domain ('com', 'org', 'io', 'de', ...)
     - url_origin:       category from URL_ORIGIN, 'HN Self-Post' if no URL,
@@ -277,10 +314,14 @@ def engineer_url_features(data: pd.DataFrame, url_col: str = 'url') -> pd.DataFr
     - url_is_pdf:       True if the link ends in .pdf
     """
     u = data[url_col].fillna('').astype(str).str.strip()
-    has_url = u.ne('')
 
-    parts = u.str.extract(r'^(?:[a-z]+://)?(?:www\.)?(?P<domain>[^/:?#]+)(?::\d+)?(?P<path>[^?#]*)',
-                          flags=re.IGNORECASE)
+    # scheme is required ('https://', 'http://', 'ftp://', ...), so plain text isn't treated as a URL;
+    # an optional 'user:pass@' login part is skipped so it doesn't end up as the domain
+    parts = u.str.extract(
+        r'^[a-z][a-z0-9+.-]*://(?:[^/?#@]+@)?(?:www\.)?(?P<domain>[^/:?#]+)(?::\d+)?(?P<path>[^?#]*)',
+        flags=re.IGNORECASE,
+    )
+    has_url = parts['domain'].notna()
     domain = parts['domain'].fillna('').str.lower()
     path = parts['path'].fillna('')
 
@@ -289,7 +330,7 @@ def engineer_url_features(data: pd.DataFrame, url_col: str = 'url') -> pd.DataFr
     is_homepage = has_url & path_depth.eq(0)
 
     url_year = pd.to_numeric(
-        path.str.extract(r'/((?:19|20)\d{2})(?:/|-|$)', expand=False), errors='coerce'
+        path.str.extract(r'/((?:19|20)\d{2})(?:/|-|_|$)', expand=False), errors='coerce'
     ).astype('Int64')
     is_pdf = path.str.lower().str.endswith('.pdf')
 
