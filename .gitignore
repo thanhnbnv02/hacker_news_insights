@@ -1,3 +1,4 @@
+chroma_openrouter/
 raw_data/
 
 *.env
@@ -5,3 +6,7 @@ raw_data/
 .DS_Store
 *.csv
 *.python-version
+*.sqlite3
+*.bin
+*.ipynb
+.ipynb_checkpoints/
