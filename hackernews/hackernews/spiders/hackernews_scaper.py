@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Iterator
 from urllib.parse import urlencode
 
@@ -22,12 +22,18 @@ class HackernewsScaperSpider(scrapy.Spider):
 
     ROOT_URL = "https://hn.algolia.com/api/v1/search_by_date"
 
-    # dates have to be in ISO 8601
+    # Dates are ISO 8601 and read as UTC unless they carry an offset.
+    # Any of these can be overridden at run time without editing the file, e.g.
+    #   scrapy crawl hackernews_scaper -a END_DATE=2026-11-21 -a MIN_AGE_HOURS=48
     START_DATE = "2025-01-01"
-    # TODO: needs to fix issue with UNIX date:
-    # - current behavior: have to add another day to the current date to get latest data
-    # - wanted behavior: choose current date and get the latest posts anyway
-    END_DATE = "2026-11-21"
+    # END_DATE:
+    #   None / ""                 -> scrape right up to the moment the crawl starts
+    #   "2026-11-21"              -> include that whole day (up to the next midnight UTC)
+    #   "2026-11-21T12:00:00Z"    -> stop exactly at that instant
+    END_DATE = None
+    # Skip posts younger than this many hours (their points are still climbing).
+    # 0 = no buffer, get everything up to now.
+    MIN_AGE_HOURS = 0
 
     HIT_PER_PAGES = 1000  # algolia caps 1000 response per API request
 
@@ -70,7 +76,7 @@ class HackernewsScaperSpider(scrapy.Spider):
         """scrapy's standard parse function that:
         - Check API response
         - Split API response into multiple small timestamp to bypass Algolia limit
-        -Yield the scraped items"""
+        - Yield the scraped items"""
         try:
             json_api_response = response.json()
         except Exception as e:
@@ -92,9 +98,10 @@ class HackernewsScaperSpider(scrapy.Spider):
                 yield self._window_request(start_timestamp, mid_timestamp)
                 yield self._window_request(mid_timestamp, end_timestamp)
                 return
-        logging.warning(
-            f"1-second window still full for {start_timestamp}, keeping the first 1000"
-        )
+            # Only reached when a 1-second window is still full
+            logging.warning(
+                f"1-second window still full for {start_timestamp}, keeping the first 1000"
+            )
 
         for hit in hits:
             yield {
@@ -108,22 +115,53 @@ class HackernewsScaperSpider(scrapy.Spider):
                 "tags": hit.get("_tags"),
             }
 
+    @staticmethod
+    def _parse_datetime(value: str) -> datetime:
+        """Parse an ISO 8601 string. Values without an offset are treated as UTC;
+        values with an offset keep it."""
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+
+    def _resolve_end(self, now: datetime) -> datetime:
+        """Work out the (exclusive) end of the crawl, never later than now."""
+        if not self.END_DATE:
+            end_dt = now
+        else:
+            try:
+                day = date.fromisoformat(self.END_DATE)
+            except ValueError:
+                # Full datetime given: use it exactly as written
+                end_dt = self._parse_datetime(self.END_DATE)
+            else:
+                # Bare date given: the API filter is created_at_i < end, so move to
+                # the following midnight to keep the whole day
+                end_dt = datetime(
+                    day.year, day.month, day.day, tzinfo=timezone.utc
+                ) + timedelta(days=1)
+
+        latest_allowed = now - timedelta(hours=float(self.MIN_AGE_HOURS or 0))
+        return min(end_dt, latest_allowed)
+
     def _iso_dates_to_unix_timestamps(self) -> tuple[int, int]:
-        """Helper: Convert ISO8601 start_date and end_date to UNIX format
+        """Helper: Convert START_DATE / END_DATE to UNIX timestamps
         for API call to HN's Algolia endpoints"""
+        now = datetime.now(timezone.utc)
 
-        start_dt = datetime.fromisoformat(self.START_DATE.replace("Z", "+00:00"))
-        end_dt = datetime.fromisoformat(self.END_DATE.replace("Z", "+00:00"))
-
-        start_dt = start_dt.replace(tzinfo=timezone.utc)
-        end_dt = end_dt.replace(tzinfo=timezone.utc)
+        start_dt = self._parse_datetime(self.START_DATE)
+        end_dt = self._resolve_end(now)
 
         start_timestamp = int(start_dt.timestamp())
         end_timestamp = int(end_dt.timestamp())
 
-        if end_timestamp < start_timestamp:
+        if end_timestamp <= start_timestamp:
             raise ValueError(
-                f"Your end_date comes before your start_date. Double-check your input time again..."
+                f"Nothing to scrape: start {start_dt.isoformat()} is not before "
+                f"end {end_dt.isoformat()}. Double-check START_DATE / END_DATE / MIN_AGE_HOURS."
             )
 
+        logging.info(
+            f"Scraping stories from {start_dt.isoformat()} to {end_dt.isoformat()} (end exclusive)"
+        )
         return start_timestamp, end_timestamp
