@@ -1,0 +1,7 @@
+raw_data/
+
+*.env
+*pyc
+.DS_Store
+*.csv
+*.python-version

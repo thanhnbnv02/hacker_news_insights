@@ -1,0 +1,26 @@
+[project]
+name = "hacker-news-insights"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Thanh Dinh", email = "thanhbusinessmail@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "scrapy>=2.20.0",
+]
+
+[project.scripts]
+hacker-news-insights = "hacker_news_insights:main"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipdb>=0.13.13",
+    "ipykernel>=7.4.0",
+    "ipython>=9.19.1",
+]
