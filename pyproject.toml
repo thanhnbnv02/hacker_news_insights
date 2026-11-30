@@ -6,9 +6,53 @@ readme = "README.md"
 authors = [
     { name = "Thanh Dinh", email = "thanhbusinessmail@gmail.com" }
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.12,<3.13"
 dependencies = [
+    "grpcio==1.76.0",
+    "ipdb==0.13.13",
+    "ipykernel==6.29.5",
+    "ipython==8.32.0",
+    "ipywidgets==8.1.5",
+    "jupyter-client==8.6.3",
+    "jupyter-core==5.7.2",
+    "jupyter-events==0.12.0",
+    "jupyter-lsp==2.2.5",
+    "jupyter-server==2.15.0",
+    "jupyter-server-terminals==0.5.3",
+    "jupyterlab==4.3.5",
+    "jupyterlab-code-formatter==3.0.2",
+    "jupyterlab-execute-time==3.2.0",
+    "jupyterlab-pygments==0.3.0",
+    "jupyterlab-server==2.27.3",
+    "jupyterlab-widgets==3.0.13",
+    "langchain==1.2.3",
+    "langchain-chroma==1.1.0",
+    "langchain-classic==1.0.1",
+    "langchain-community==0.4.1",
+    "langchain-core==1.2.7",
+    "langchain-openai==1.1.7",
+    "langchain-text-splitters==1.1.0",
+    "langgraph==1.0.5",
+    "langgraph-checkpoint==3.0.1",
+    "langgraph-prebuilt==1.0.5",
+    "langgraph-sdk==0.3.15",
+    "langsmith==0.5.0",
+    "nbclient==0.10.2",
+    "nbconvert==7.16.6",
+    "nbformat==5.10.4",
+    "nbresult==0.1.1",
+    "notebook==7.3.2",
+    "notebook-shim==0.2.4",
+    "numpy==1.26.4",
+    "openai==2.54.0",
+    "pandas==2.2.3",
+    "protobuf==6.33.2",
+    "pylint==3.3.4",
+    "pypdf==6.4.2",
+    "pytest==8.3.4",
+    "python-dotenv==1.1.0",
     "scrapy>=2.20.0",
+    "wikipedia==1.4.0",
 ]
 
 [project.scripts]
@@ -17,10 +61,3 @@ hacker-news-insights = "hacker_news_insights:main"
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14.0"]
 build-backend = "uv_build"
-
-[dependency-groups]
-dev = [
-    "ipdb>=0.13.13",
-    "ipykernel>=7.4.0",
-    "ipython>=9.19.1",
-]
