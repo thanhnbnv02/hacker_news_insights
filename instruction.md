@@ -74,17 +74,20 @@ Then generalise the key, so the same function with `key="url_domain"` and `key="
 A reference implementation, checked against a brute-force recomputation, is in the appendix.
 
 ### 1.4 Queue features: `engineer_queue_features(df)`
-- `queue_1h`, `queue_6h`: stories submitted in the trailing 1 h / 6 h (log1p)
-- `same_domain_today`, `same_url_today`, `same_author_today`: earlier posts the same UTC day (log1p)
+Implement in `time_preproc.py`. The function accepts the canonical feature frame and returns only the new columns on the same index; it must not mutate or reorder the input. It requires timezone-aware `datetime_utc`, `url_domain` (from `engineer_url_features`), `url`, and `author`. Timestamp creation and URL/domain parsing belong to upstream pipeline stages, not this function.
+
+- `queue_1h`, `queue_6h`: count all stories submitted in the trailing intervals `[t - 1 hour, t)` and `[t - 6 hours, t)`, respectively, then apply `log1p`. Include a story exactly on the lower boundary; exclude the current story and all stories with the same timestamp. Thus same-second posts do not count one another.
+- `same_domain_today`, `same_url_today`, `same_author_today`: count stories with the same key and UTC calendar date whose timestamp is strictly earlier than the current story, then apply `log1p`. UTC day boundaries must be used. Missing and blank keys are not shared identities. Exclude the case-insensitive placeholders `"none"`, `"no_url"`, and `"[deleted]"` across key columns, plus the configurable domain-only `no_domain_sentinel` (default `"none"`). For `same_url_today`, use a comparison key that treats HTTP and HTTPS as equivalent, lowercases the hostname, removes trailing path slashes and fragments, and drops `utm_*` query parameters; preserve path case and other query parameters. Do not modify the input `url` column.
+- These are label-free features: do not use `points`, `num_comments`, or any outcome-derived field.
 
 Rationale: volume rose from about 710 to 1000 posts/day in early 2026 while the hit rate fell from 4.5% to 3.6%. Competition matters.
 
 ### 1.5 Time
-- LightGBM: integer `hour` (0–23) and `dow` (0–6).
-- Logistic: one-hot `hour` and `weekday` (as now), plus `StandardScaler` on all numeric features.
-- **Don't add** sin/cos, `is_peak` or `days_since_start`. Trees split on `hour` directly, and a trend feature extrapolates
-  badly on val and test, where its values fall outside the training range.
-- Juan's suggestion: still add sin/cos time and dow for a DummyModel
+Implement in `time_preproc.py`, using the canonical, timezone-aware `datetime_utc` column. Return only new columns on the input index without mutating or reordering the input.
+
+- `engineer_time_features(df)` returns integer `hour` (0–23) and `dow` (0–6), using UTC and Monday=0 (pandas `dayofweek`). LightGBM consumes these integer columns directly. For LogisticRegression, one-hot encode `hour` and `dow` (called `weekday` in the existing notebook if that naming is retained) in the model preprocessing pipeline; apply `StandardScaler` to numeric model features there. Do not expand categories or scale values in `time_preproc.py`.
+- Keep circular features separate from the main feature matrix. `engineer_cyclic_time_features(df)` is an optional helper for a time-based DummyModel baseline only and returns `hour_sin`, `hour_cos`, `dow_sin`, and `dow_cos`; do not pass these columns to the main LogisticRegression or LightGBM models. `engineer_dummy_time_features` remains as a compatibility alias.
+- Do not add `is_peak` or `days_since_start`. Trees can split on `hour` directly, and a trend feature extrapolates badly on validation and test data where values fall outside the training range.
 
 ### 1.6 Title embeddings for LightGBM
 - `sentence-transformers/all-MiniLM-L6-v2`, 384-d, normalised. Embed once and cache to `.npy` together with the `id`
