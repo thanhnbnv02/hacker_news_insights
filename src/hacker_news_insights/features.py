@@ -1,23 +1,26 @@
 
+
 import numpy as np
 import pandas as pd
 
 
 def add_author_history_features(
-    df,
-    hit_threshold=100,
-    settle="3D",
-    m=10,
-):
+    df: pd.DataFrame,
+    p0: float,
+    hit_threshold: int = 100,
+    settle: str | pd.Timedelta = "3D",
+    m: float = 10,
+) -> pd.DataFrame:
     """
     Create historical author features for Hacker News posts.
 
     Activity features use posts with strictly earlier timestamps.
-    Outcome-based features use only posts settled at least `settle`
+    Outcome-based features use posts settled at least `settle`
     before the current post.
 
     Returns only feature columns, preserving the original index
-    and row order. Rows with missing authors are excluded.
+    and row order. Rows with missing authors receive NaN
+    for author-history features.
     """
 
     required = {"author", "datetime_utc", "id", "points"}
@@ -29,22 +32,42 @@ def add_author_history_features(
     if m <= 0:
         raise ValueError("m must be greater than zero.")
 
-    # Keep only rows with a known author for author features
-    valid = df["author"].notna()
-    s = df.loc[valid].copy()
+    settle_delta = pd.Timedelta(settle)
+
+    if settle_delta <= pd.Timedelta(0):
+        raise ValueError("settle must be greater than zero.")
+
+    if not np.isfinite(p0) or not 0 <= p0 <= 1:
+        raise ValueError("p0 must be between 0 and 1.")
+
+    # Keep original row positions and process only valid authors
+    s = df.loc[df["author"].notna()].copy()
+    s["_row"] = np.flatnonzero(df["author"].notna())
+
+    feature_columns = [
+        "author_post_count",
+        "author_recency",
+        "author_days_active",
+        "author_is_new",
+        "author_settled_posts",
+        "author_hit_rate",
+        "author_mean_log_points",
+        "author_ever_viral",
+    ]
 
     if s.empty:
-        return pd.DataFrame(index=df.index[valid])
+        return pd.DataFrame(
+            np.nan,
+            index=df.index,
+            columns=feature_columns,
+        )
 
-    s["_row"] = np.flatnonzero(valid.to_numpy())
-
-    # Sort chronologically within each author
     s = s.sort_values(
         ["author", "datetime_utc", "id"],
         kind="mergesort",
     )
 
-    out = pd.DataFrame(index=df.index[valid])
+    out = pd.DataFrame(index=df.index)
 
     # --------------------------------------------------
     # 1. Activity-based features
@@ -52,7 +75,6 @@ def add_author_history_features(
 
     grouped = s.groupby("author", sort=False)
 
-    # Count only posts with strictly earlier timestamps.
     same_time_count = s.groupby(
         ["author", "datetime_utc"]
     ).cumcount()
@@ -61,7 +83,6 @@ def add_author_history_features(
         grouped.cumcount() - same_time_count
     )
 
-    # Recency: time since the previous distinct publication timestamp.
     unique_times = (
         s[["author", "datetime_utc"]]
         .drop_duplicates()
@@ -88,7 +109,6 @@ def add_author_history_features(
         row_keys
     ).to_numpy()
 
-    # Count distinct active dates strictly before the current date.
     s["_date"] = s["datetime_utc"].dt.normalize()
 
     unique_days = (
@@ -122,21 +142,18 @@ def add_author_history_features(
     # 2. Outcome-based features
     # --------------------------------------------------
 
+    # Exclude posts without known scores
+    scored = s.loc[s["points"].notna()].copy()
+
     hist = pd.DataFrame({
-        "author": s["author"].to_numpy(),
-        "settled_at": (
-            s["datetime_utc"] + pd.Timedelta(settle)
-        ).to_numpy(),
+        "author": scored["author"].to_numpy(),
+        "settled_at": scored["datetime_utc"] + settle_delta,
         "hit": (
-            s["points"].to_numpy() > hit_threshold
+            scored["points"].to_numpy() > hit_threshold
         ).astype(int),
-        "logp": np.log1p(
-            s["points"].to_numpy()
-        ),
+        "logp": np.log1p(scored["points"].to_numpy()),
     })
 
-    # Aggregate posts with identical settlement timestamps.
-    # This avoids arbitrary selection when timestamps are tied.
     author_events = (
         hist.groupby(
             ["author", "settled_at"],
@@ -150,14 +167,12 @@ def add_author_history_features(
         .sort_values(["settled_at", "author"])
     )
 
-    # Cumulative history for each author
     author_events[["n", "hits", "sum_logp"]] = (
         author_events.groupby("author")[
             ["n", "hits", "sum_logp"]
         ].cumsum()
     )
 
-    # Query the settled history available at each post's timestamp
     queries = (
         s[["_row", "author", "datetime_utc"]]
         .rename(columns={"datetime_utc": "t"})
@@ -175,57 +190,26 @@ def add_author_history_features(
     )
 
     # --------------------------------------------------
-    # 3. Time-aware global prior
+    # 3. Fixed training-set global prior
     # --------------------------------------------------
 
-    # Unlike a fixed training-set base rate, this prior only
-    # includes posts whose scores have already settled.
-    global_events = (
-        hist.groupby("settled_at", as_index=False)
-        .agg(
-            global_n=("hit", "size"),
-            global_hits=("hit", "sum"),
-        )
-        .sort_values("settled_at")
-    )
+    # p0 is calculated from the training set and passed
+    # into the function to avoid data leakage.
 
-    global_events[["global_n", "global_hits"]] = (
-        global_events[["global_n", "global_hits"]].cumsum()
-    )
-
-    global_history = pd.merge_asof(
-        queries[["_row", "t"]].sort_values("t"),
-        global_events,
-        left_on="t",
-        right_on="settled_at",
-        direction="backward",
-        allow_exact_matches=True,
-    )
-
-    # Align both history tables by original row position
     author_history = author_history.set_index("_row")
-    global_history = global_history.set_index("_row")
 
     n = author_history["n"].fillna(0)
     hits = author_history["hits"].fillna(0)
     sum_logp = author_history["sum_logp"]
 
-    global_n = global_history["global_n"].fillna(0)
-    global_hits = global_history["global_hits"].fillna(0)
-
-    p0 = global_hits.div(global_n.where(global_n > 0))
-
-    # Smoothed author hit rate
     author_hit_rate = (
         hits + m * p0
     ) / (n + m)
 
-    # Historical mean of log-transformed points
     author_mean_log_points = (
         sum_logp / n.where(n > 0)
     )
 
-    # Has this author previously had at least one hit?
     author_ever_viral = (hits > 0).astype(int)
 
     # --------------------------------------------------
@@ -246,18 +230,15 @@ def add_author_history_features(
         "author_ever_viral": author_ever_viral,
     }
 
-    # Use positional arrays to preserve row order and index alignment.
-    row_positions = s["_row"].to_numpy()
-    valid_positions = np.flatnonzero(valid.to_numpy())
-
     for column in activity_columns:
         values = np.full(len(df), np.nan)
-        values[row_positions] = s[column].to_numpy()
-        out[column] = values[valid_positions]
+        positions = s["_row"].to_numpy()
+        values[positions] = s[column].to_numpy()
+        out[column] = values
 
     for column, series in outcome_columns.items():
         values = np.full(len(df), np.nan)
         values[series.index.to_numpy()] = series.to_numpy()
-        out[column] = values[valid_positions]
+        out[column] = values
 
     return out
