@@ -1,72 +1,208 @@
-### Plan: Hacker News Insights — Feature & Model Improvements
+# Plan: Hacker News Insights: feature and model improvements
+
+## Context
+`data_playground.ipynb` predicts whether a HN story will be **viral** (`points > 100`, base rate ≈ 4.5%) from the
+daily Algolia snapshots. There is no early-vote or Firebase data. Current measured baseline (logistic, TF-IDF title +
+one-hot metadata, val Jul–Aug 2026): **PR-AUC 0.119, ROC-AUC 0.730, P@20/day 0.188**.
+
+A mock runs (on a different split, so treat them as **reference only**) suggest these targets:
+- best PR-AUC 0.154: LightGBM + DistilBERT blend
+- best daily top-10: 3.0 viral posts/day, 6.8× lift: LightGBM classifier on metadata + history + queue + MiniLM
+- best daily Spearman: 0.39, LightGBM regression on `log1p(points)`
+
+Already in the repo:
+- `title_url_preproc.py`: `engineer_title_features` (`prefix`, `is_hn_who`, `title_tag`, `title_len`, `title_words`,
+  `caps_ratio`, `main_topic`) and `engineer_url_features` (`has_url`, `url_domain`, `url_tld`, `url_origin`,
+  `url_path_depth`, `url_is_homepage`, `url_year`, `url_is_pdf`). **The notebook doesn't import these yet.**
+- Notebook: LightGBM, expanding-window CV, a fine-tuned DistilBERT model and a stacking blend are written but **never run**. The
+  LightGBM cell's `NUM_FEATURES` uses column names nothing creates, so its `assert` fails.
+- `pyproject.toml` already has `lightgbm`, `torch` and `transformers`.
+
+**Evaluation split (unchanged):** train < 2026-07-01, val 2026-07-01 → 2026-09-01, test ≥ 2026-09-01 excluding the
+last 3 days (scores still moving). Tune on val and touch test once, at the end.
+
+---
+
+## Non-negotiable: no leakage
+1. **Never in X:** `points`, `num_comments`, `y`, `is_hit`, or any column derived from them without the settle lag.
+   Enforce this with an `assert_no_leak(frame)` call inside `model_frame()`.
+2. **Settle lag = 3 days.** Any feature built from *outcomes* (points or viral) of other posts may only use posts with
+   `t_prev + 3d ≤ t`. The scores are scraped weeks later, so a post from an hour ago has a "final" score the model
+   couldn't have known when the new post went up. `shift(1)` alone is **not** enough.
+3. **Label-free history** (counts, recency, distinct days) may use *all* earlier posts (`t_prev < t`).
+4. **Time-ordered splits only.** Never use random K-fold. Reposts and same-author posts would leak across folds.
+5. **"Today" means earlier today.** Queue features count posts with `t_prev < t` on the same day, never the whole calendar day.
+6. **Smoothed rates use the *train* base rate** `p0`, passed in as an argument, not computed on the full frame.
+
+---
+
+## Phase 1: Features (all in `title_url_preproc.py`; each function returns new columns on the input's index)
+
+### 1.1 Wire in the existing preprocessing
+- In the baseline-features cell, after sorting by time and `reset_index`:
+  `df = df.join(engineer_title_features(df)).join(engineer_url_features(df))`.
+  Delete the hand-rolled `prefix` (it was case-sensitive and only knew Show/Ask HN). Keep `domain = url_domain` because the RAG cells use it.
+- **Remove the URL dedup cell** (`url.duplicated(keep="first")`). All 639K ids are unique, so the 83K rows it drops are
+  genuine reposts (median gap 64 h, hit rate 4.8% vs 4.5% overall). The model will see reposts in production, and the
+  URL-history features in 1.3 need them.
+
+### 1.2 Title additions to `engineer_title_features`
+- `is_question`: the title ends with `?`
+- `has_number`: the title contains a digit
+- `topic_<name>`: multi-hot flags (keyword count > 0) taken from the `scores` frame the function already computes, so
+  "AI regulation" gets both AI/ML and Law/Regulation instead of only the argmax.
+
+The advisor's other keyword groups are already covered: politics, AI and death through `main_topic`; "old" and pdf through `title_tag` / `url_is_pdf`.
+
+### 1.3 History features (author / domain / URL)
+**Author history is owned by a teammate** (`add_author_history_features`). Keep its label-free parts as-is:
+`author_post_count`, `author_days_active`, `author_recency`, `author_is_new`. Required changes:
+1. `author_hit_rate` and `author_median_points` must use the 3-day settle lag: a `merge_asof` on `settled_at = t + 3d`
+   against cumulative per-author `n`, `hits` and `sum(log1p(points))`. Replace the median with the **mean of
+   `log1p(points)`**: a settled expanding median can't be vectorised, and the per-group lambda is slow.
+2. Smooth the hit rate: `(hits + m·p0) / (n + m)`, m ≈ 10.
+3. No `fillna(0)`. It makes "new author" look the same as "0% hit rate". Leave NaN, since LightGBM handles it.
+4. Return only the new columns on the original index. Don't re-sort or `reset_index` the caller's frame.
+5. Don't add `is_hit` to the frame.
+6. Add `author_ever_viral` (settled hits > 0) and `author_settled_posts` (n).
+
+Then generalise the key, so the same function with `key="url_domain"` and `key="url"` produces:
+- domain: `domain_n_posts` (log1p), smoothed `domain_hit_rate` (settled)
+- URL: `url_n_prior_posts`, `hours_since_url_first_posted` (label-free), `url_best_prior_points` (log1p, settled; NaN
+  for reposts within 3 days, which is about half of them)
+
+A reference implementation, checked against a brute-force recomputation, is in the appendix.
+
+### 1.4 Queue features: `engineer_queue_features(df)`
+- `queue_1h`, `queue_6h`: stories submitted in the trailing 1 h / 6 h (log1p)
+- `same_domain_today`, `same_url_today`, `same_author_today`: earlier posts the same UTC day (log1p)
+
+Rationale: volume rose from about 710 to 1000 posts/day in early 2026 while the hit rate fell from 4.5% to 3.6%. Competition matters.
+
+### 1.5 Time
+- LightGBM: integer `hour` (0–23) and `dow` (0–6).
+- Logistic: one-hot `hour` and `weekday` (as now), plus `StandardScaler` on all numeric features.
+- **Don't add** sin/cos, `is_peak` or `days_since_start`. Trees split on `hour` directly, and a trend feature extrapolates
+  badly on val and test, where its values fall outside the training range.
+- Juan's suggestion: still add sin/cos time and dow for a DummyModel
+
+### 1.6 Title embeddings for LightGBM
+- `sentence-transformers/all-MiniLM-L6-v2`, 384-d, normalised. Embed once and cache to `.npy` together with the `id`
+  order, then look rows up by `id` (never by position). `hstack` the result onto the sparse matrix.
+- Add `sentence-transformers` to `pyproject.toml`.
+
+---
+
+## Phase 2: Models and evaluation
+
+### 2.1 Metrics: extend `evaluate()`
+Report on every model:
+- viral posts in the daily top 10 (mean per day)
+- lift (= top-10 precision / base rate)
+- mean daily Spearman between score and `points`
+- PR-AUC (keep ROC-AUC as secondary)
+- DummyRegression
+
+Add **95% CIs by bootstrapping over days**. Gaps like 3.0 vs 2.9 posts/day are likely noise.
+On test, report twice: all rows, and **first-time URLs only**. A large gap means the gains come from memorising reposts.
+
+### 2.2 Models (in this order)
+1. Logistic baselines, re-run with the new metrics: metadata only, TF-IDF only, TF-IDF + metadata, then + history.
+2. **LightGBM classifier**: fix `NUM_FEATURES` / `CAT_FEATURES` to the real column names, add MiniLM, history and queue features.
+   Try `scale_pos_weight` ∈ {1, √(neg/pos), neg/pos}.
+3. **LightGBM regressor** on `log1p(points)`: same features, `objective="regression"`. Use it for full-list ranking and keep
+   the classifier for top-10 picking.
+4. **DistilBERT fine-tuned** on titles plus the **blend** with LightGBM (cells already written; run as-is).
+5. Expanding-window CV: keep the three 2025 folds and **add a 2026 fold** (train < 2026-04-01, val 2026-04 → 2026-07),
+   since 2026 is a different regime (more volume, lower hit rate).
+
+### 2.3 Dropped (with reason)
+- **Isotonic calibration**: monotone, so it changes no ranking metric. Add it only if you need real probabilities.
+- **LightGBM lambdarank**: in the advisor's runs it did worse than both the classifier and the regressor.
+- **Two-tower (DistilBERT + features)**: more expensive than the blend and no better (0.142 vs 0.154 PR-AUC).
+- **Haiku title score**: ~556K LLM calls, and a leakage risk, since a recent model may have seen these posts and how they did.
+
+### 2.4 Optional, only after Phase 1–2.2 are measured
+- **Topic trend**: per `main_topic`, its 14-day share, rise (log ratio of the last 14 d vs the prior 14 d) and smoothed viral
+  rate (settled). Try k-means on MiniLM only if `main_topic` shows signal.
+- **Same event**: the highest cosine similarity to posts from the prior 48 h, a count of neighbours above a threshold, and a
+  `first_of_event` flag. Use a blocked, windowed matrix product, not all pairs.
+
+---
+
+## Phase 3: RAG (right-sized)
+The vector store holds about 156 viral posts (14-day window), so hybrid BM25 + RRF and cross-encoder reranking aren't worth it.
+- Build `recent` from `df` with an explicit window, **not** from `test`: the LightGBM cell redefines `test`, so
+  the window currently depends on the order cells were run.
+- Add `main_topic` and `url_origin` to the Document metadata.
+- **Aggregate questions** ("what are the common topics?"): skip retrieval and send every viral title, grouped by
+  `main_topic` with counts (about 3–4K tokens).
+- **Specific questions**: keep vector search, with an optional `main_topic` metadata filter.
+- Switching to a local embedding model is fine if the free OpenRouter tier is a pain. Write to a new collection name instead of
+  dropping the old one. Revisit hybrid retrieval only if the corpus grows past a few thousand docs.
+
+---
+
+## Verification
+- **History leak test:** for ~50 sampled rows, recompute the author, domain and URL stats by brute force (only prior posts with
+  `t_prev + 3d ≤ t`) and assert they equal the function's output.
+- **Queue leak test:** assert that `same_author_today` at row i only counts rows with `t < t_i`.
+- **`assert_no_leak`** passes on the real feature set and fails when `num_comments` is deliberately added.
+- **Index check:** every `engineer_*` function returns the input's index, and `df.join(...)` adds no NaN rows.
+- **End to end:** run the notebook top to bottom and produce one ablation table on val (top-10/day ± CI, lift,
+  Spearman, PR-AUC): baseline → + preproc → + history → + queue → + MiniLM → regression → blend. Then run test once.
+- **RAG:** `ask("what are the common topics?")` should agree with the `main_topic` counts, and a domain-specific query
+  (e.g. "GitHub projects") should return matching posts.
+
+## Critical files
+- `title_url_preproc.py`: title additions, history (generalised from the teammate's function) and queue features
+- `data_playground.ipynb`: dedup cell (remove), baseline-features cell, `evaluate()`, LightGBM / CV / DistilBERT / blend cells, RAG cells
+- `pyproject.toml`: add `sentence-transformers`
+- `raw_data/hacker_news_data_30_11.json`: data source (639K rows, all ids unique)
+
+---
+
+## Appendix: reference implementation for settled author history
+Checked against a brute-force recomputation on 60 sampled rows (including heavy posters). Runs in ~2 s on all 639K rows.
+```python
+import numpy as np
+import pandas as pd
 
 
-Context
-You have a time-series classification pipeline (data_playground.ipynb) that predicts whether a HN story will exceed 100 points ("hit"). Your current model is LogisticRegression with metadata one-hot + title TF-IDF, achieving PR-AUC 0.119, ROC-AUC 0.730. A RAG system over viral posts sits alongside it. You want to improve both the classifier and the RAG, using only the daily Algolia snapshots you already scrape (no early-vote/Firebase data).
+def add_author_history_features(df, p0, hit_threshold=100, settle="3D", m=10):
+    """p0 = train base rate, e.g. (train["points"] > 100).mean()."""
+    t = df["datetime_utc"]
+    out = pd.DataFrame(index=df.index)
 
-The goal is higher-precision hit detection and more useful topical retrieval, achievable with better feature engineering and model upgrades on existing data.
+    # Label-free: all prior posts are allowed
+    s = df.sort_values(["author", "datetime_utc", "id"])
+    g = s.groupby("author", sort=False)
+    out["author_post_count"] = g.cumcount()
+    out["author_recency"] = g["datetime_utc"].diff().dt.total_seconds() / 3600
+    first_day = ~s.assign(d=s["datetime_utc"].dt.date).duplicated(["author", "d"])
+    out["author_days_active"] = first_day.groupby(s["author"]).cumsum() - first_day
+    out["author_is_new"] = (out["author_post_count"] == 0).astype(int)
 
-Phase 1 — Classifier Feature Expansion (Notebook cells 12–16)
+    # Outcome-based: only posts that settled at least `settle` before this one
+    hist = pd.DataFrame({
+        "author": df["author"],
+        "settled_at": t + pd.Timedelta(settle),
+        "hit": (df["points"] > hit_threshold).astype(int),
+        "logp": np.log1p(df["points"]),
+    }).sort_values("settled_at")
+    hg = hist.groupby("author")
+    hist["n"] = hg.cumcount() + 1
+    hist["hits"] = hg["hit"].cumsum()
+    hist["sum_logp"] = hg["logp"].cumsum()
 
-1.1 Author history features (no leakage)
-For each post, compute rolling author stats using only prior posts (group by author, sorted by time):
+    q = pd.DataFrame({"author": df["author"], "t": t}).sort_values("t").reset_index()
+    q = pd.merge_asof(q, hist[["author", "settled_at", "n", "hits", "sum_logp"]],
+                      left_on="t", right_on="settled_at", by="author").set_index("index")
 
-- `author_hit_rate` = past hits / past total (expanding mean, shift(1))
-- `author_median_points` = past median points (expanding median, shift(1))
-- `author_post_count` = past post count (expanding count, shift(1))
-- `author_days_active` = distinct dates seen so far
-- `author_recency` = hours since author's last post (first post → large default) This is the highest-lift non-text signal; power users dominate front page.
-
-1.2 Cyclical time features
-Replace/augment one-hot hour/weekday with:
-- `hour_sin`, `hour_cos`, `dow_sin`, `dow_cos` (day_of_week)
-- `is_peak` binary (8–11 UTC, HN traffic peak)
-- `days_since_start` = (date − 2025-01-01).days (trend)
-
-1.3 Title / URL structure
-- `title_len` (chars), `title_words`, `caps_ratio`
-- URL flags: `is_github`, `is_arxiv`, `is_youtube`, `is_pdf`, `path_depth`
-- Explicit prefix flags: `is_show`, `is_ask`, `is_launch`, `is_hn_who` (regex on title)
-
-1.4 Dense title embeddings (reuse infra) - CONSIDERING
-- Embed all titles with a local small model (sentence-transformers, model BAAI/bge-small-en-v1.5, 384-dim), cache to .npy keyed by id.
-- Concatenate 384-dim vectors with sparse features in ColumnTransformer (FunctionTransformer + TfidfVectorizer can't do dense, so use a custom FunctionTransformer that returns the cached matrix per-split).
-- Expect PR-AUC 0.17–0.20.
-
-1.5 Model upgrade
-- Swap LogisticRegression → LightGBM (or XGBoost) with scale_pos_weight for class imbalance.
-- Use expanding-window CV (3 folds: train≤2025-Q1, ≤Q2, ≤Q3; val = next quarter) instead of single split.
-- Calibrate probabilities (isotonic regression) for reliable precision@k.
-- Files: data_playground.ipynb cells 12–16; optionally extract feature engineering to src/hacker_news_insights/features.py for reuse between notebook and any future API.
-
-Phase 2 — RAG Upgrade (Notebook cells 19–22)
-- 2.1 Local embeddings (faster, free, higher quality)
-Replace nvidia/nemotron-3.5-embed-1b:free with sentence-transformers BAAI/bge-small-en-v1.5 (384-dim, runs locally via sentence-transformers + langchain-community HuggingFaceEmbeddings).
-Rebuild hn_recent collection (note: dimension changes 2048 → 384, so drop & recreate).
-- 2.2 Hybrid retrieval
-Add BM25 keyword index alongside vector store (e.g., rank_bm25 or langchain_community.retrievers.BM25Retriever).
-Fuse with Reciprocal Rank Fusion (RRF) — top-k from each, weighted sum.
-This fixes exact-match queries (domain names, acronyms) that pure vector misses.
-- 2.3 Reranker
-Add cross-encoder rerank: cross-encoder/ms-marco-MiniLM-L-6-v2 on top-50 hybrid candidates → final top-25.
-- 2.4 Query expansion (optional)
-One LLM call to rewrite ask(question) into 2–3 sub-queries; retrieve for each; merge.
-Files: data_playground.ipynb cells 19–22; chroma_openrouter/ will be replaced.
-
-### Verification
-- Classifier: Re-run cells 12–16; compare PR-AUC / ROC-AUC / Precision@20 against baseline table (0.077 / 0.119). Target ≥ 0.17 PR-AUC.
-- Leakage check: Assert author_* features at row i only use rows with index < i (shift(1) before groupby-expanding).
-- RAG: Run ask("What are common topics in viral AI posts?") and a domain-exact query; confirm hybrid retrieval returns relevant posts.
-- Latency: Measure embeddings build time (one-time) and per-query time (should be <2s local).
-
-### Critical Files
-- data_playground.ipynb — all experimentation (cells 12–16 classifier, 19–22 RAG)
-- raw_data/hacker_news_data_30_11.json — data source (639K rows)
-- chroma_openrouter/ — vector store (will be recreated)
-- (new) src/hacker_news_insights/features.py — if extracting feature logic
-- pyproject.toml — add sentence-transformers, lightgbm, rank-bm25 if extracting deps
-
-### Notes / Constraints
-- No Firebase/early-vote data → cannot add velocity features; author-history is the strongest available proxy for "will this hit".
-- All features must be computed time-aware (only prior data per author) to avoid leakage in the time-split validation.
-- Embedding dimension change requires dropping the existing Chroma collection before re-adding.
+    n, hits = q["n"].fillna(0), q["hits"].fillna(0)
+    out["author_settled_posts"] = n
+    out["author_hit_rate"] = (hits + m * p0) / (n + m)              # smoothed toward p0
+    out["author_mean_log_points"] = q["sum_logp"] / n.where(n > 0)  # NaN when no settled history
+    out["author_ever_viral"] = (hits > 0).astype(int)
+    return out
+```
