@@ -60,23 +60,24 @@ def _strict_prior_same_day_counts(
     keys: pd.Series,
     utc_times: pd.Series,
     *,
-    missing_sentinel: str | None = None,
+    missing_sentinels: tuple[str, ...] = (),
 ) -> np.ndarray:
     """Count rows with the same key and UTC date at a strictly earlier time.
 
     Rows sharing a timestamp are considered simultaneous, so none of them
-    count one another. Missing keys are not treated as a shared identity.
+    count one another. Missing keys, blank keys and configured sentinels are
+    not treated as shared identities.
     """
     n_rows = len(utc_times)
     counts = np.zeros(n_rows, dtype=np.int64)
 
     valid = keys.notna().to_numpy()
-    if missing_sentinel is not None:
-        key_strings = keys.astype("string").str.strip()
-        missing_keys = key_strings.eq("") | key_strings.str.casefold().eq(
-            missing_sentinel.casefold()
-        )
-        valid &= ~missing_keys.fillna(False).to_numpy()
+    key_strings = keys.astype("string").str.strip()
+    missing_keys = key_strings.eq("")
+    normalized_sentinels = {value.strip().casefold() for value in missing_sentinels}
+    if normalized_sentinels:
+        missing_keys |= key_strings.str.casefold().isin(normalized_sentinels)
+    valid &= ~missing_keys.fillna(False).to_numpy()
 
     positions = np.flatnonzero(valid)
     if positions.size == 0:
@@ -209,6 +210,7 @@ def engineer_queue_features(
     url_col: str = "url",
     author_col: str = "author",
     no_domain_sentinel: str = "none",
+    missing_key_sentinels: tuple[str, ...] = ("none", "no_url", "[deleted]"),
 ) -> pd.DataFrame:
     """Return label-free post-volume and same-day competition features.
 
@@ -223,9 +225,10 @@ def engineer_queue_features(
 
     The canonical upstream frame must contain ``datetime_utc``, ``url_domain``,
     ``url`` and ``author`` (or the corresponding column names passed here).
-    Missing URL/domain/author values are not treated as matching identities.
-    ``no_domain_sentinel`` selects the case-insensitive domain sentinel emitted
-    upstream (``"none"`` by default); empty domain values are always excluded.
+    Missing URL/domain/author values, blank keys, and the case-insensitive
+    ``missing_key_sentinels`` (``"none"``, ``"no_url"`` and ``"[deleted]"`` by
+    default) are not treated as matching identities. ``no_domain_sentinel``
+    adds a configurable domain-only sentinel (``"none"`` by default).
     """
     utc_times = _get_utc_times(data, time_col)
     key_columns = (domain_col, url_col, author_col)
@@ -248,13 +251,18 @@ def engineer_queue_features(
         sorted_time_ns, time_ns - six_hours_ns, side="left"
     )
 
+    shared_sentinels = (*missing_key_sentinels, no_domain_sentinel)
     same_domain = _strict_prior_same_day_counts(
-        data[domain_col], utc_times, missing_sentinel=no_domain_sentinel
+        data[domain_col], utc_times, missing_sentinels=shared_sentinels
     )
     same_url = _strict_prior_same_day_counts(
-        _canonical_url_keys(data[url_col]), utc_times
+        _canonical_url_keys(data[url_col]),
+        utc_times,
+        missing_sentinels=missing_key_sentinels,
     )
-    same_author = _strict_prior_same_day_counts(data[author_col], utc_times)
+    same_author = _strict_prior_same_day_counts(
+        data[author_col], utc_times, missing_sentinels=missing_key_sentinels
+    )
 
     return pd.DataFrame(
         {
