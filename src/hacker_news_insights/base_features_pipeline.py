@@ -17,7 +17,6 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
 
-VIRAL_POINTS = 100
 CAT_COLS = ["domain", "hour", "weekday", "prefix"]
 FEATURES = CAT_COLS + ["title"]
 
