@@ -13,10 +13,14 @@ Typical composition::
 
 For logistic models, encode ``hour`` and ``dow`` as categorical columns in the
 model pipeline and scale numeric features there. Circular time features are
-available separately for a dummy baseline via ``engineer_dummy_time_features``.
+available separately for a dummy baseline via
+``engineer_cyclic_time_features``. ``engineer_dummy_time_features`` remains as
+a compatibility alias.
 """
 
 from __future__ import annotations
+
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import numpy as np
 import pandas as pd
@@ -30,7 +34,14 @@ def _get_utc_times(data: pd.DataFrame, time_col: str) -> pd.Series:
         raise KeyError(f"required time column {time_col!r} is missing")
 
     times = data[time_col]
-    if not isinstance(times.dtype, pd.DatetimeTZDtype):
+    is_timezone_aware = isinstance(times.dtype, pd.DatetimeTZDtype)
+    if isinstance(times.dtype, pd.ArrowDtype):
+        arrow_type = times.dtype.pyarrow_dtype
+        is_timezone_aware = (
+            getattr(arrow_type, "unit", None) in {"s", "ms", "us", "ns"}
+            and getattr(arrow_type, "tz", None) is not None
+        )
+    if not is_timezone_aware:
         raise TypeError(
             f"{time_col!r} must contain timezone-aware datetimes; "
             "derive it from the raw timestamp in the upstream pipeline"
@@ -38,14 +49,18 @@ def _get_utc_times(data: pd.DataFrame, time_col: str) -> pd.Series:
     if times.isna().any():
         raise ValueError(f"{time_col!r} cannot contain missing timestamps")
 
-    return times.dt.tz_convert("UTC")
+    utc_times = times.dt.tz_convert("UTC").dt.as_unit("ns")
+    utc_values = utc_times.to_numpy(dtype="datetime64[ns]")
+    return pd.Series(
+        pd.to_datetime(utc_values, utc=True), index=data.index, name=times.name
+    )
 
 
 def _strict_prior_same_day_counts(
     keys: pd.Series,
     utc_times: pd.Series,
     *,
-    exclude_no_domain: bool = False,
+    missing_sentinel: str | None = None,
 ) -> np.ndarray:
     """Count rows with the same key and UTC date at a strictly earlier time.
 
@@ -56,11 +71,12 @@ def _strict_prior_same_day_counts(
     counts = np.zeros(n_rows, dtype=np.int64)
 
     valid = keys.notna().to_numpy()
-    if exclude_no_domain:
-        # Support both the canonical URL-feature sentinel and the notebook's
-        # earlier spelling, without counting self-posts as one shared domain.
-        no_domain = keys.astype("string").str.casefold().isin({"none", "no_url", ""})
-        valid &= ~no_domain.to_numpy()
+    if missing_sentinel is not None:
+        key_strings = keys.astype("string").str.strip()
+        missing_keys = key_strings.eq("") | key_strings.str.casefold().eq(
+            missing_sentinel.casefold()
+        )
+        valid &= ~missing_keys.fillna(False).to_numpy()
 
     positions = np.flatnonzero(valid)
     if positions.size == 0:
@@ -68,7 +84,7 @@ def _strict_prior_same_day_counts(
 
     times = utc_times.iloc[positions]
     days = times.dt.normalize()
-    # Factorize (key, UTC date) once, then perform a stable, vectorized pass.
+    # Factorize (key, UTC date) once, then sort and compute strict-prior counts.
     group_codes, _ = pd.MultiIndex.from_arrays(
         [keys.iloc[positions].array, days.array]
     ).factorize(sort=False)
@@ -78,7 +94,7 @@ def _strict_prior_same_day_counts(
             "group": group_codes,
             "time": times.array,
         }
-    ).sort_values(["group", "time"], kind="mergesort")
+    ).sort_values(["group", "time"])
 
     # cumcount() counts tied rows too; subtract each row's position within its
     # tied timestamp so simultaneous posts all see the same strict-prior count.
@@ -89,18 +105,16 @@ def _strict_prior_same_day_counts(
     return counts
 
 
-def _log1p_counts(counts: np.ndarray, index: pd.Index, column: str) -> pd.Series:
-    return pd.Series(np.log1p(counts), index=index, name=column)
-
-
 def engineer_time_features(
     data: pd.DataFrame,
     time_col: str = "datetime_utc",
 ) -> pd.DataFrame:
-    """Return integer hour and day-of-week features on ``data.index``.
+    """Return integer UTC hour and day-of-week features on ``data.index``.
 
-    ``hour`` is in 0–23. ``dow`` follows pandas' convention (Monday=0,
-    Sunday=6), matching the existing notebook's ``dayofweek`` values.
+    ``hour`` is in 0-23. ``dow`` follows pandas' convention (Monday=0,
+    Sunday=6), matching the existing notebook's ``dayofweek`` values. UTC
+    boundaries are intentional; in US time zones, a new UTC day can begin
+    during the previous local calendar day.
     """
     utc_times = _get_utc_times(data, time_col)
     return pd.DataFrame(
@@ -112,11 +126,11 @@ def engineer_time_features(
     )
 
 
-def engineer_dummy_time_features(
+def engineer_cyclic_time_features(
     data: pd.DataFrame,
     time_col: str = "datetime_utc",
 ) -> pd.DataFrame:
-    """Return opt-in cyclic time features for a dummy baseline only.
+    """Return opt-in cyclic UTC time features for a dummy baseline only.
 
     These features are intentionally separate from ``engineer_time_features``
     and should not be passed to the main logistic or LightGBM models.
@@ -137,24 +151,81 @@ def engineer_dummy_time_features(
     )
 
 
+# Preserve the previous public name for existing notebook and downstream callers.
+engineer_dummy_time_features = engineer_cyclic_time_features
+
+
+def _canonical_url_keys(urls: pd.Series) -> pd.Series:
+    """Return URL grouping keys with transport and tracking differences removed."""
+    canonical_keys: list[object] = []
+    for value in urls:
+        if pd.isna(value):
+            canonical_keys.append(pd.NA)
+            continue
+
+        raw_url = str(value).strip()
+        if not raw_url:
+            canonical_keys.append(pd.NA)
+            continue
+
+        try:
+            parts = urlsplit(raw_url)
+            hostname = parts.hostname
+            port = parts.port
+        except ValueError:
+            canonical_keys.append(pd.NA)
+            continue
+        if not parts.netloc or not hostname:
+            canonical_keys.append(pd.NA)
+            continue
+
+        scheme = parts.scheme.casefold()
+        host = hostname.casefold()
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        if port is not None and not (
+            (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+        ):
+            host = f"{host}:{port}"
+
+        path = parts.path.rstrip("/")
+        query = [
+            (key, value)
+            for key, value in parse_qsl(parts.query, keep_blank_values=True)
+            if not key.casefold().startswith("utm_")
+        ]
+        canonical_scheme = "" if scheme in {"http", "https"} else scheme
+        canonical_keys.append(
+            urlunsplit((canonical_scheme, host, path, urlencode(query), ""))
+        )
+
+    return pd.Series(canonical_keys, index=urls.index, dtype="string")
+
+
 def engineer_queue_features(
     data: pd.DataFrame,
     time_col: str = "datetime_utc",
     domain_col: str = "url_domain",
     url_col: str = "url",
     author_col: str = "author",
+    no_domain_sentinel: str = "none",
 ) -> pd.DataFrame:
     """Return label-free post-volume and same-day competition features.
 
     ``queue_1h`` and ``queue_6h`` count posts in the trailing interval
     ``[t - window, t)``. Same-day features count only posts with the same key
     and UTC date whose timestamp is strictly less than the current timestamp.
-    Equal-second submissions do not count one another. Counts are transformed
-    with ``log1p`` as specified in ``instruction.md``.
+    Equal-second submissions do not count one another. HTTP and HTTPS URLs
+    share a grouping key; host case, trailing slashes, fragments, and ``utm_*``
+    query parameters are ignored, while path case and other query parameters
+    are retained. Counts are transformed with ``log1p`` as specified in
+    ``instruction.md``.
 
     The canonical upstream frame must contain ``datetime_utc``, ``url_domain``,
     ``url`` and ``author`` (or the corresponding column names passed here).
     Missing URL/domain/author values are not treated as matching identities.
+    ``no_domain_sentinel`` selects the case-insensitive domain sentinel emitted
+    upstream (``"none"`` by default); empty domain values are always excluded.
     """
     utc_times = _get_utc_times(data, time_col)
     key_columns = (domain_col, url_col, author_col)
@@ -162,25 +233,27 @@ def engineer_queue_features(
     if missing:
         raise KeyError(f"required queue feature columns are missing: {missing}")
 
-    n_rows = len(data)
-    time_ns = utc_times.array.asi8
+    time_ns = utc_times.to_numpy(dtype="datetime64[ns]").view(np.int64)
     one_hour_ns = pd.Timedelta(hours=1).value
     six_hours_ns = pd.Timedelta(hours=6).value
     sorted_time_ns = np.sort(time_ns, kind="stable")
 
     # searchsorted(left) excludes submissions at the current timestamp and
     # includes a post exactly on the lower boundary of each trailing window.
-    queue_1h = np.searchsorted(sorted_time_ns, time_ns, side="left") - np.searchsorted(
+    current_positions = np.searchsorted(sorted_time_ns, time_ns, side="left")
+    queue_1h = current_positions - np.searchsorted(
         sorted_time_ns, time_ns - one_hour_ns, side="left"
     )
-    queue_6h = np.searchsorted(sorted_time_ns, time_ns, side="left") - np.searchsorted(
+    queue_6h = current_positions - np.searchsorted(
         sorted_time_ns, time_ns - six_hours_ns, side="left"
     )
 
     same_domain = _strict_prior_same_day_counts(
-        data[domain_col], utc_times, exclude_no_domain=True
+        data[domain_col], utc_times, missing_sentinel=no_domain_sentinel
     )
-    same_url = _strict_prior_same_day_counts(data[url_col], utc_times)
+    same_url = _strict_prior_same_day_counts(
+        _canonical_url_keys(data[url_col]), utc_times
+    )
     same_author = _strict_prior_same_day_counts(data[author_col], utc_times)
 
     return pd.DataFrame(
