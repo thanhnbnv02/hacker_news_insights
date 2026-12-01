@@ -19,8 +19,8 @@ def add_author_history_features(
     before the current post.
 
     Returns only feature columns, preserving the original index
-    and row order. Rows with missing authors receive NaN
-    for author-history features.
+    and row order. Rows with missing authors or timestamps receive NaN for all
+    features.
     """
 
     required = {"author", "datetime_utc", "id", "points"}
@@ -29,8 +29,8 @@ def add_author_history_features(
     if missing:
         raise ValueError(f"Missing required columns: {missing}")
 
-    if m <= 0:
-        raise ValueError("m must be greater than zero.")
+    if not np.isfinite(m) or m <= 0:
+        raise ValueError("m must be a finite number greater than zero.")
 
     settle_delta = pd.Timedelta(settle)
 
@@ -40,9 +40,13 @@ def add_author_history_features(
     if not np.isfinite(p0) or not 0 <= p0 <= 1:
         raise ValueError("p0 must be between 0 and 1.")
 
-    # Keep original row positions and process only valid authors
-    s = df.loc[df["author"].notna()].copy()
-    s["_row"] = np.flatnonzero(df["author"].notna())
+   # Keep original row positions and process only rows
+    # with valid authors and timestamps
+
+    valid_rows = df["author"].notna() & df["datetime_utc"].notna()
+
+    s = df.loc[valid_rows].copy()
+    s["_row"] = np.flatnonzero(valid_rows.to_numpy())
 
     feature_columns = [
         "author_post_count",
