@@ -3,11 +3,7 @@
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
-from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    roc_auc_score,
-)
+from sklearn.metrics import average_precision_score, roc_auc_score
 
 
 def _daily_groups(frame, day_ids=None):
@@ -17,8 +13,12 @@ def _daily_groups(frame, day_ids=None):
     return pd.to_datetime(frame["datetime_utc"], utc=True).dt.date.to_numpy()
 
 
-def _daily_top_k(frame, scores, k=10, day_ids=None):
-    """Calculate expected top-k hits and precision, handling score ties fairly."""
+def _daily_top_k(frame, scores, k=20, day_ids=None):
+    """Calculate expected top-k hits, treating tied scores fairly.
+
+    Ties at the cutoff contribute their expected hit rate. Results are
+    independent of the original row order.
+    """
     groups = pd.DataFrame({
         "day": _daily_groups(frame, day_ids),
         "y": frame["y"].to_numpy(),
@@ -32,9 +32,7 @@ def _daily_top_k(frame, scores, k=10, day_ids=None):
         .sort_values(["day", "score"], ascending=[True, False])
     )
 
-    ranked["before"] = (
-        ranked.groupby("day")["n"].cumsum() - ranked["n"]
-    )
+    ranked["before"] = ranked.groupby("day")["n"].cumsum() - ranked["n"]
     ranked["taken"] = (
         (k - ranked["before"]).clip(lower=0, upper=ranked["n"])
     )
@@ -51,18 +49,22 @@ def _daily_top_k(frame, scores, k=10, day_ids=None):
     return daily
 
 
-def precision_at_k_per_day(frame, scores, k=10, day_ids=None):
+def precision_at_k_per_day(frame, scores, k=20, day_ids=None):
+    """Pooled precision across all stories selected in each day's top k."""
     daily = _daily_top_k(frame, scores, k, day_ids)
-    return float(daily["precision"].mean())
+    return float(daily["hits"].sum() / daily["selected"].sum())
 
 
-def viral_top_k_per_day(frame, scores, k=10, day_ids=None):
+def viral_top_k_per_day(frame, scores, k=20, day_ids=None):
+    """Mean number of viral stories in each day's top k."""
     daily = _daily_top_k(frame, scores, k, day_ids)
     return float(daily["hits"].mean())
 
 
-def lift_at_k_per_day(frame, scores, k=10, day_ids=None):
+def lift_at_k_per_day(frame, scores, k=20, day_ids=None):
+    """Mean daily precision divided by the mean daily viral-story rate."""
     daily = _daily_top_k(frame, scores, k, day_ids)
+
     base_rates = (
         pd.DataFrame({
             "day": _daily_groups(frame, day_ids),
@@ -71,10 +73,19 @@ def lift_at_k_per_day(frame, scores, k=10, day_ids=None):
         .groupby("day")["y"]
         .mean()
     )
-    return float(daily["precision"].mean() / base_rates.mean())
+
+    mean_base_rate = base_rates.mean()
+    if mean_base_rate == 0:
+        return np.nan
+
+    return float(daily["precision"].mean() / mean_base_rate)
 
 
 def mean_daily_spearman(frame, scores, day_ids=None):
+    """Mean daily Spearman correlation between scores and actual points."""
+    if "points" not in frame.columns:
+        return np.nan
+
     groups = pd.DataFrame({
         "day": _daily_groups(frame, day_ids),
         "points": frame["points"].to_numpy(),
@@ -82,18 +93,27 @@ def mean_daily_spearman(frame, scores, day_ids=None):
     })
 
     correlations = []
+
     for _, day in groups.groupby("day"):
+        day = day.dropna(subset=["points", "score"])
+
+        if day["score"].nunique() < 2 or day["points"].nunique() < 2:
+            continue
+
         result = spearmanr(day["score"], day["points"]).statistic
+
         if np.isfinite(result):
             correlations.append(result)
 
     return float(np.mean(correlations)) if correlations else np.nan
 
 
-def evaluate(name, frame, scores, k=10, day_ids=None):
-    """Calculate ranking and classification metrics."""
+def evaluate(name, frame, scores, k=20, day_ids=None):
+    """Calculate ranking metrics for a set of predictions."""
     scores = np.asarray(scores)
     y = frame["y"].to_numpy()
+
+    single_class = len(np.unique(y)) < 2
 
     return {
         "model": name,
@@ -109,12 +129,14 @@ def evaluate(name, frame, scores, k=10, day_ids=None):
         "daily_spearman": mean_daily_spearman(
             frame, scores, day_ids
         ),
-        "pr_auc": float(average_precision_score(y, scores)),
+        "pr_auc": (
+            float(average_precision_score(y, scores))
+            if not single_class else np.nan
+        ),
         "roc_auc": (
             float(roc_auc_score(y, scores))
-            if len(np.unique(y)) == 2 else np.nan
+            if not single_class else np.nan
         ),
-        "accuracy": float(accuracy_score(y, scores >= 0.5)),
     }
 
 
@@ -125,7 +147,7 @@ def bootstrap_evaluate(
     n_bootstrap=1000,
     confidence_level=0.95,
     random_state=42,
-    k=10,
+    k=20,
 ):
     """Bootstrap complete days, preserving repeated sampled days as separate clusters."""
     rng = np.random.default_rng(random_state)
@@ -172,8 +194,8 @@ def bootstrap_evaluate(
     rows = []
 
     for metric, values in samples.items():
-        valid = np.asarray(values, dtype=float)
-        valid = valid[np.isfinite(valid)]
+        values = np.asarray(values, dtype=float)
+        valid = values[np.isfinite(values)]
 
         rows.append({
             "model": name,
@@ -185,6 +207,8 @@ def bootstrap_evaluate(
             "ci_high": (
                 float(np.quantile(valid, 1 - alpha)) if len(valid) else np.nan
             ),
+            "valid_bootstraps": len(valid),
+            "total_bootstraps": n_bootstrap,
         })
 
-    return pd.DataFrame(rows) 
+    return pd.DataFrame(rows)
