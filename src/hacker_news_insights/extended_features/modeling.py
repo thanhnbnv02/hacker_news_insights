@@ -13,8 +13,6 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
-from .keywords import TOPIC_COLUMN_NAMES
-
 LEAKAGE_COLUMNS = frozenset({"points", "num_comments", "y", "is_hit"})
 
 TIME_FEATURES = ["hour", "dow"]
@@ -49,15 +47,12 @@ NUMERIC_FEATURES = [
     "url_n_prior_posts",
     "hours_since_url_first_posted",
     "url_best_prior_points",
-    *[f"topic_{name}" for name in TOPIC_COLUMN_NAMES.values()],
 ]
 CATEGORICAL_FEATURES = [
     "prefix",
     "title_tag",
-    "main_topic",
     "url_domain",
     "url_tld",
-    "url_origin",
 ]
 TEXT_FEATURE = "title"
 MODEL_FEATURE_COLUMNS = [

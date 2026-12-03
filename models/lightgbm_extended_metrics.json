@@ -1,0 +1,21 @@
+{
+  "split": "val",
+  "model": "lightgbm",
+  "pr_auc": 0.15936039016103593,
+  "roc_auc": 0.7801658489340078,
+  "precision_at_k/day": 0.2653225806451613,
+  "trial": 64,
+  "best_iteration": 324,
+  "params": {
+    "learning_rate": 0.017572417781719064,
+    "num_leaves": 167,
+    "min_child_samples": 110,
+    "colsample_bytree": 0.6959799108896545,
+    "subsample": 0.836813146949328,
+    "reg_lambda": 0.10148351321788658,
+    "reg_alpha": 0.002760843642814563,
+    "scale_pos_weight": "sqrt"
+  },
+  "n_trials": 80,
+  "p0": 0.045195131411262766
+}

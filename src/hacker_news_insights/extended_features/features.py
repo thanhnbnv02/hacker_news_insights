@@ -7,15 +7,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from .keywords import (
-    FALLBACK_TOPIC,
-    PREFIX_PATTERNS,
-    TAG_PATTERNS,
-    TOPIC_COLUMN_NAMES,
-    TOPIC_REGEX,
-    TOPIC_STRIP_REGEX,
-    URL_ORIGIN_REGEX,
-)
+from .keywords import PREFIX_PATTERNS, TAG_PATTERNS
 
 
 def get_utc_times(
@@ -41,7 +33,7 @@ def engineer_title_features(
     data: pd.DataFrame,
     title_col: str = "title",
 ) -> pd.DataFrame:
-    """Create title structure, multi-label topics, and topic argmax features."""
+    """Create title structure features: prefix, tags, length, casing and punctuation."""
     if title_col not in data:
         raise KeyError(f"required title column {title_col!r} is missing")
     title = data[title_col].fillna("").astype("string").str.strip()
@@ -58,21 +50,6 @@ def engineer_title_features(
         title_tag = title_tag.where(~hit, title_tag + "+" + name)
     title_tag = title_tag.str.lstrip("+").replace("", "none")
 
-    body = title.str.replace(TOPIC_STRIP_REGEX, " ", case=False, regex=True)
-    scores = pd.DataFrame(
-        {
-            topic: body.str.count(pattern, flags=re.IGNORECASE)
-            for topic, pattern in TOPIC_REGEX.items()
-        },
-        index=data.index,
-    )
-    specific = scores.drop(columns=FALLBACK_TOPIC)
-    main_topic = np.select(
-        [specific.max(axis=1) > 0, scores[FALLBACK_TOPIC] > 0],
-        [specific.idxmax(axis=1), FALLBACK_TOPIC],
-        default="Other",
-    )
-
     letter_count = title.str.count(r"[A-Za-z]")
     caps_ratio = (
         title.str.count(r"[A-Z]")
@@ -80,27 +57,26 @@ def engineer_title_features(
         .fillna(0.0)
         .round(3)
     )
-    features: dict[str, object] = {
-        "prefix": prefix,
-        "is_hn_who": prefix == "HN Who",
-        "title_tag": title_tag,
-        "title_len": title.str.len(),
-        "title_words": title.str.count(r"\S+"),
-        "caps_ratio": caps_ratio,
-        "is_question": title.str.endswith("?"),
-        "has_number": title.str.contains(r"\d", regex=True),
-        "main_topic": main_topic,
-    }
-    for topic, column_name in TOPIC_COLUMN_NAMES.items():
-        features[f"topic_{column_name}"] = scores[topic].gt(0)
-    return pd.DataFrame(features, index=data.index)
+    return pd.DataFrame(
+        {
+            "prefix": prefix,
+            "is_hn_who": prefix == "HN Who",
+            "title_tag": title_tag,
+            "title_len": title.str.len(),
+            "title_words": title.str.count(r"\S+"),
+            "caps_ratio": caps_ratio,
+            "is_question": title.str.endswith("?"),
+            "has_number": title.str.contains(r"\d", regex=True),
+        },
+        index=data.index,
+    )
 
 
 def engineer_url_features(
     data: pd.DataFrame,
     url_col: str = "url",
 ) -> pd.DataFrame:
-    """Create URL presence, host, origin, path, year and PDF features."""
+    """Create URL presence, host, path, year and PDF features."""
     if url_col not in data:
         raise KeyError(f"required URL column {url_col!r} is missing")
     url = data[url_col].fillna("").astype("string").str.strip()
@@ -118,21 +94,12 @@ def engineer_url_features(
         path.str.extract(r"/((?:19|20)\d{2})(?:/|-|_|$)", expand=False),
         errors="coerce",
     ).astype("Int64")
-
-    conditions = [~has_url]
-    conditions.extend(
-        domain.str.contains(pattern, regex=True)
-        for pattern in URL_ORIGIN_REGEX.values()
-    )
-    conditions.append(is_homepage)
-    origins = ["HN Self-Post", *URL_ORIGIN_REGEX, "Homepage"]
     url_tld = domain.str.extract(r"\.([a-z0-9-]+)$", expand=False).fillna("none")
     return pd.DataFrame(
         {
             "has_url": has_url,
             "url_domain": domain.where(has_url, "none"),
             "url_tld": url_tld.where(has_url, "none"),
-            "url_origin": np.select(conditions, origins, default="Other Site"),
             "url_path_depth": path_depth.astype(int),
             "url_is_homepage": is_homepage,
             "url_year": url_year,
