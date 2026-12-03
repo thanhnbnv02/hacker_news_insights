@@ -11,7 +11,7 @@ A mock runs (on a different split, so treat them as **reference only**) suggest 
 - best daily Spearman: 0.39, LightGBM regression on `log1p(points)`
 
 Already in the repo:
-- `src/hacker_news_insights/`: `pipeline.py` holds the single raw-frame entry point `build_features(raw, p0)`; `keywords.py` the keyword tables, `features.py` title/URL/time features, `history.py` queue and history features, `modeling.py` the model contract and preprocessing, `embeddings.py` the title-embedding cache. `build_features` derives UTC timestamps, engineers title/URL/time/queue/history features, and returns feature columns without labels or raw outcomes. The notebook is not required to prepare features.
+- `src/hacker_news_insights/`: `pipeline.py` holds the single raw-frame entry point `build_features(raw, p0)`; `keywords.py` the keyword tables, `features.py` title/URL/time features, `history.py` queue and history features, `modeling.py` the model contract and preprocessing. `build_features` derives UTC timestamps, engineers title/URL/time/queue/history features, and returns feature columns without labels or raw outcomes. The notebook is not required to prepare features.
 - Notebook: LightGBM, expanding-window CV, a fine-tuned DistilBERT model and a stacking blend are written but **never run**. The
   LightGBM cell's `NUM_FEATURES` uses column names nothing creates, so its `assert` fails.
 - `pyproject.toml` already has `lightgbm`, `torch` and `transformers`.
@@ -84,10 +84,8 @@ Implement in `features.py`, using the canonical, timezone-aware `datetime_utc` c
 - Circular `hour_sin`/`hour_cos`/`dow_sin`/`dow_cos` features are not provided. Add them next to `engineer_time_features` only when a time-based DummyModel baseline exists; never feed them to the main LogisticRegression or LightGBM models.
 - Do not add `is_peak` or `days_since_start`. Trees can split on `hour` directly, and a trend feature extrapolates badly on validation and test data where values fall outside the training range.
 
-### 1.6 Title embeddings for LightGBM
-- `sentence-transformers/all-MiniLM-L6-v2`, 384-d, normalised. Embed once and cache to a single `.npz` (vectors, `id` order and model name)
-  order, then look rows up by `id` (never by position). `hstack` the result onto the sparse matrix.
-- Add `sentence-transformers` to `pyproject.toml`.
+### 1.6 Title embeddings for LightGBM (dropped)
+- MiniLM title embeddings were dropped: the shipped LightGBM model uses the TF-IDF title block only, and `embeddings.py` was removed.
 
 ---
 
@@ -106,7 +104,7 @@ On test, report twice: all rows, and **first-time URLs only**. A large gap means
 
 ### 2.2 Models (in this order)
 1. Logistic baselines, re-run with the new metrics: metadata only, TF-IDF only, TF-IDF + metadata, then + history.
-2. **LightGBM classifier**: fix `NUM_FEATURES` / `CAT_FEATURES` to the real column names, add MiniLM, history and queue features.
+2. **LightGBM classifier**: fix `NUM_FEATURES` / `CAT_FEATURES` to the real column names, add history and queue features.
    Try `scale_pos_weight` ∈ {1, √(neg/pos), neg/pos}.
 3. **LightGBM regressor** on `log1p(points)`: same features, `objective="regression"`. Use it for full-list ranking and keep
    the classifier for top-10 picking.
@@ -147,15 +145,14 @@ The vector store holds about 156 viral posts (14-day window), so hybrid BM25 + R
 - **Queue leak test:** assert that `same_author_today` at row i only counts rows with `t < t_i`.
 - **`assert_no_leak`** passes on the real feature set and fails when `num_comments` is deliberately added.
 - **Index check:** every `engineer_*` function returns the input's index, and `df.join(...)` adds no NaN rows.
-- **Feature pipeline end to end:** call `build_features` directly on raw data, then `model_frame`; this must work without notebook state. Produce the Phase 1 leakage, index, history, queue, and ID-keyed embedding checks.
+- **Feature pipeline end to end:** call `build_features` directly on raw data, then `model_frame`; this must work without notebook state. Produce the Phase 1 leakage, index, history and queue checks.
 - **Model evaluation (Phase 2):** the notebook may consume the pipeline output for the val ablation table (top-10/day ± CI, lift, Spearman, PR-AUC) and final one-time test run; it is optional and not a feature-pipeline dependency.
 - **RAG:** `ask("what are the common topics?")` should agree with the `main_topic` counts, and a domain-specific query
   (e.g. "GitHub projects") should return matching posts.
 
 ## Critical files
-- `src/hacker_news_insights/`: the standalone Phase 1 feature package (`pipeline.py` entry point, `features.py`, `history.py`, `modeling.py` leak guard and preprocessing, `embeddings.py`, `keywords.py`)
+- `src/hacker_news_insights/`: the standalone Phase 1 feature package (`pipeline.py` entry point, `features.py`, `history.py`, `modeling.py` leak guard and preprocessing, `keywords.py`)
 - `data_playground.ipynb`: optional Phase 2 model/evaluation and RAG consumer; feature generation does not depend on it
-- `pyproject.toml`: add `sentence-transformers`
 - `raw_data/hacker_news_data_30_11.json`: data source (639K rows, all ids unique)
 
 ---
