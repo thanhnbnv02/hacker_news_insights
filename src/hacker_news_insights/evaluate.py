@@ -19,11 +19,13 @@ def _daily_top_k(frame, scores, k=20, day_ids=None):
     Ties at the cutoff contribute their expected hit rate. Results are
     independent of the original row order.
     """
-    groups = pd.DataFrame({
-        "day": _daily_groups(frame, day_ids),
-        "y": frame["y"].to_numpy(),
-        "score": np.asarray(scores),
-    })
+    groups = pd.DataFrame(
+        {
+            "day": _daily_groups(frame, day_ids),
+            "y": frame["y"].to_numpy(),
+            "score": np.asarray(scores),
+        }
+    )
 
     ranked = (
         groups.groupby(["day", "score"])
@@ -33,12 +35,8 @@ def _daily_top_k(frame, scores, k=20, day_ids=None):
     )
 
     ranked["before"] = ranked.groupby("day")["n"].cumsum() - ranked["n"]
-    ranked["taken"] = (
-        (k - ranked["before"]).clip(lower=0, upper=ranked["n"])
-    )
-    ranked["expected_hits"] = (
-        ranked["taken"] * ranked["hits"] / ranked["n"]
-    )
+    ranked["taken"] = (k - ranked["before"]).clip(lower=0, upper=ranked["n"])
+    ranked["expected_hits"] = ranked["taken"] * ranked["hits"] / ranked["n"]
 
     daily = ranked.groupby("day").agg(
         hits=("expected_hits", "sum"),
@@ -66,10 +64,12 @@ def lift_at_k_per_day(frame, scores, k=20, day_ids=None):
     daily = _daily_top_k(frame, scores, k, day_ids)
 
     base_rates = (
-        pd.DataFrame({
-            "day": _daily_groups(frame, day_ids),
-            "y": frame["y"].to_numpy(),
-        })
+        pd.DataFrame(
+            {
+                "day": _daily_groups(frame, day_ids),
+                "y": frame["y"].to_numpy(),
+            }
+        )
         .groupby("day")["y"]
         .mean()
     )
@@ -86,11 +86,13 @@ def mean_daily_spearman(frame, scores, day_ids=None):
     if "points" not in frame.columns:
         return np.nan
 
-    groups = pd.DataFrame({
-        "day": _daily_groups(frame, day_ids),
-        "points": frame["points"].to_numpy(),
-        "score": np.asarray(scores),
-    })
+    groups = pd.DataFrame(
+        {
+            "day": _daily_groups(frame, day_ids),
+            "points": frame["points"].to_numpy(),
+            "score": np.asarray(scores),
+        }
+    )
 
     correlations = []
 
@@ -117,26 +119,14 @@ def evaluate(name, frame, scores, k=20, day_ids=None):
 
     return {
         "model": name,
-        f"viral_top_{k}/day": viral_top_k_per_day(
-            frame, scores, k, day_ids
-        ),
-        f"precision@{k}/day": precision_at_k_per_day(
-            frame, scores, k, day_ids
-        ),
-        f"lift@{k}/day": lift_at_k_per_day(
-            frame, scores, k, day_ids
-        ),
-        "daily_spearman": mean_daily_spearman(
-            frame, scores, day_ids
-        ),
+        f"viral_top_{k}/day": viral_top_k_per_day(frame, scores, k, day_ids),
+        f"precision@{k}/day": precision_at_k_per_day(frame, scores, k, day_ids),
+        f"lift@{k}/day": lift_at_k_per_day(frame, scores, k, day_ids),
+        "daily_spearman": mean_daily_spearman(frame, scores, day_ids),
         "pr_auc": (
-            float(average_precision_score(y, scores))
-            if not single_class else np.nan
+            float(average_precision_score(y, scores)) if not single_class else np.nan
         ),
-        "roc_auc": (
-            float(roc_auc_score(y, scores))
-            if not single_class else np.nan
-        ),
+        "roc_auc": (float(roc_auc_score(y, scores)) if not single_class else np.nan),
     }
 
 
@@ -154,19 +144,14 @@ def bootstrap_evaluate(
     scores = np.asarray(scores)
     days = _daily_groups(frame)
 
-    day_positions = {
-        day: np.flatnonzero(days == day)
-        for day in np.unique(days)
-    }
+    day_positions = {day: np.flatnonzero(days == day) for day in np.unique(days)}
     unique_days = list(day_positions)
 
     estimates = evaluate(name, frame, scores, k=k)
     samples = {key: [] for key in estimates if key != "model"}
 
     for _ in range(n_bootstrap):
-        sampled_days = rng.choice(
-            unique_days, size=len(unique_days), replace=True
-        )
+        sampled_days = rng.choice(unique_days, size=len(unique_days), replace=True)
 
         positions = []
         bootstrap_day_ids = []
@@ -197,18 +182,18 @@ def bootstrap_evaluate(
         values = np.asarray(values, dtype=float)
         valid = values[np.isfinite(values)]
 
-        rows.append({
-            "model": name,
-            "metric": metric,
-            "estimate": estimates[metric],
-            "ci_low": (
-                float(np.quantile(valid, alpha)) if len(valid) else np.nan
-            ),
-            "ci_high": (
-                float(np.quantile(valid, 1 - alpha)) if len(valid) else np.nan
-            ),
-            "valid_bootstraps": len(valid),
-            "total_bootstraps": n_bootstrap,
-        })
+        rows.append(
+            {
+                "model": name,
+                "metric": metric,
+                "estimate": estimates[metric],
+                "ci_low": (float(np.quantile(valid, alpha)) if len(valid) else np.nan),
+                "ci_high": (
+                    float(np.quantile(valid, 1 - alpha)) if len(valid) else np.nan
+                ),
+                "valid_bootstraps": len(valid),
+                "total_bootstraps": n_bootstrap,
+            }
+        )
 
     return pd.DataFrame(rows)
