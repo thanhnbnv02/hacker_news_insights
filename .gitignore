@@ -10,5 +10,6 @@ raw_data/
 *.bin
 *.ipynb
 .ipynb_checkpoints/
-
+tests/
+claude.md
 models/

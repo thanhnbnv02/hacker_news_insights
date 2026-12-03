@@ -11,9 +11,7 @@ A mock runs (on a different split, so treat them as **reference only**) suggest 
 - best daily Spearman: 0.39, LightGBM regression on `log1p(points)`
 
 Already in the repo:
-- `title_url_preproc.py`: `engineer_title_features` (`prefix`, `is_hn_who`, `title_tag`, `title_len`, `title_words`,
-  `caps_ratio`, `main_topic`) and `engineer_url_features` (`has_url`, `url_domain`, `url_tld`, `url_origin`,
-  `url_path_depth`, `url_is_homepage`, `url_year`, `url_is_pdf`). **The notebook doesn't import these yet.**
+- `src/hacker_news_insights/`: `pipeline.py` holds the single raw-frame entry point `build_features(raw, p0)`; `keywords.py` the keyword tables, `features.py` title/URL/time features, `history.py` queue and history features, `modeling.py` the model contract and preprocessing. `build_features` derives UTC timestamps, engineers title/URL/time/queue/history features, and returns feature columns without labels or raw outcomes. The notebook is not required to prepare features.
 - Notebook: LightGBM, expanding-window CV, a fine-tuned DistilBERT model and a stacking blend are written but **never run**. The
   LightGBM cell's `NUM_FEATURES` uses column names nothing creates, so its `assert` fails.
 - `pyproject.toml` already has `lightgbm`, `torch` and `transformers`.
@@ -36,17 +34,14 @@ last 3 days (scores still moving). Tune on val and touch test once, at the end.
 
 ---
 
-## Phase 1: Features (all in `title_url_preproc.py`; each function returns new columns on the input's index)
+## Phase 1: Features (package `src/hacker_news_insights/`; transforms preserve the input index)
 
-### 1.1 Wire in the existing preprocessing
-- In the baseline-features cell, after sorting by time and `reset_index`:
-  `df = df.join(engineer_title_features(df)).join(engineer_url_features(df))`.
-  Delete the hand-rolled `prefix` (it was case-sensitive and only knew Show/Ask HN). Keep `domain = url_domain` because the RAG cells use it.
-- **Remove the URL dedup cell** (`url.duplicated(keep="first")`). All 639K ids are unique, so the 83K rows it drops are
-  genuine reposts (median gap 64 h, hit rate 4.8% vs 4.5% overall). The model will see reposts in production, and the
-  URL-history features in 1.3 need them.
+### 1.1 Raw input and shared preprocessing
+- `build_features(raw, p0)` owns raw timestamp parsing, chronological processing, and feature composition; callers pass the raw scraped frame and the train-only base rate. It preserves the caller's row order/index and does not depend on notebook-prepared columns.
+- Do not hand-roll `prefix`; use the case-insensitive title features. `url_domain` is the only domain column (the notebook builds its own `domain` for RAG).
+- **Do not URL-deduplicate input rows.** All 639K ids are unique, so the 83K duplicate-URL rows are genuine reposts (median gap 64 h, hit rate 4.8% vs 4.5% overall). Reposts are needed by URL-history features and occur in production.
 
-### 1.2 Title additions to `engineer_title_features`
+### 1.2 Title additions to `engineer_title_features` in `features.py`
 - `is_question`: the title ends with `?`
 - `has_number`: the title contains a digit
 - `topic_<name>`: multi-hot flags (keyword count > 0) taken from the `scores` frame the function already computes, so
@@ -55,7 +50,7 @@ last 3 days (scores still moving). Tune on val and touch test once, at the end.
 The advisor's other keyword groups are already covered: politics, AI and death through `main_topic`; "old" and pdf through `title_tag` / `url_is_pdf`.
 
 ### 1.3 History features (author / domain / URL)
-**Author history is owned by a teammate** (`add_author_history_features`). Keep its label-free parts as-is:
+`add_history_features(key="author")` in `history.py` provides author history. Keep its label-free parts as-is:
 `author_post_count`, `author_days_active`, `author_recency`, `author_is_new`. Required changes:
 1. `author_hit_rate` and `author_median_points` must use the 3-day settle lag: a `merge_asof` on `settled_at = t + 3d`
    against cumulative per-author `n`, `hits` and `sum(log1p(points))`. Replace the median with the **mean of
@@ -74,25 +69,23 @@ Then generalise the key, so the same function with `key="url_domain"` and `key="
 A reference implementation, checked against a brute-force recomputation, is in the appendix.
 
 ### 1.4 Queue features: `engineer_queue_features(df)`
-Implement in `time_preproc.py`. The function accepts the canonical feature frame and returns only the new columns on the same index; it must not mutate or reorder the input. It requires timezone-aware `datetime_utc`, `url_domain` (from `engineer_url_features`), `url`, and `author`. Timestamp creation and URL/domain parsing belong to upstream pipeline stages, not this function.
+Implement in `history.py`. The queue transform accepts the canonical internal frame and returns only new columns on the same index; it must not mutate or reorder the input. `build_features` creates the timezone-aware `datetime_utc` and `url_domain` columns before calling it. The transform itself requires timezone-aware `datetime_utc`, `url_domain`, `url`, and `author`.
 
 - `queue_1h`, `queue_6h`: count all stories submitted in the trailing intervals `[t - 1 hour, t)` and `[t - 6 hours, t)`, respectively, then apply `log1p`. Include a story exactly on the lower boundary; exclude the current story and all stories with the same timestamp. Thus same-second posts do not count one another.
-- `same_domain_today`, `same_url_today`, `same_author_today`: count stories with the same key and UTC calendar date whose timestamp is strictly earlier than the current story, then apply `log1p`. UTC day boundaries must be used. Missing and blank keys are not shared identities. Exclude the case-insensitive placeholders `"none"`, `"no_url"`, and `"[deleted]"` across key columns, plus the configurable domain-only `no_domain_sentinel` (default `"none"`). For `same_url_today`, use a comparison key that treats HTTP and HTTPS as equivalent, lowercases the hostname, removes trailing path slashes and fragments, and drops `utm_*` query parameters; preserve path case and other query parameters. Do not modify the input `url` column.
+- `same_domain_today`, `same_url_today`, `same_author_today`: count stories with the same key and UTC calendar date whose timestamp is strictly earlier than the current story, then apply `log1p`. UTC day boundaries must be used. Missing and blank keys are not shared identities. Exclude the case-insensitive placeholders `"none"`, `"no_url"`, and `"[deleted]"` across key columns, plus the configurable domain-only `no_domain_sentinel` (default `"none"`). For `same_url_today`, use a comparison key that treats HTTP and HTTPS as equivalent, lowercases the hostname and strips a leading `www.`, removes trailing path slashes and fragments, drops `utm_*` query parameters and sorts the remaining ones; preserve path case. The same key is used for the URL-history features. Do not modify the input `url` column.
 - These are label-free features: do not use `points`, `num_comments`, or any outcome-derived field.
 
 Rationale: volume rose from about 710 to 1000 posts/day in early 2026 while the hit rate fell from 4.5% to 3.6%. Competition matters.
 
 ### 1.5 Time
-Implement in `time_preproc.py`, using the canonical, timezone-aware `datetime_utc` column. Return only new columns on the input index without mutating or reordering the input.
+Implement in `features.py`, using the canonical, timezone-aware `datetime_utc` created by `build_features`. Return only new columns on the input index without mutating or reordering the input.
 
-- `engineer_time_features(df)` returns integer `hour` (0–23) and `dow` (0–6), using UTC and Monday=0 (pandas `dayofweek`). LightGBM consumes these integer columns directly. For LogisticRegression, one-hot encode `hour` and `dow` (called `weekday` in the existing notebook if that naming is retained) in the model preprocessing pipeline; apply `StandardScaler` to numeric model features there. Do not expand categories or scale values in `time_preproc.py`.
-- Keep circular features separate from the main feature matrix. `engineer_cyclic_time_features(df)` is an optional helper for a time-based DummyModel baseline only and returns `hour_sin`, `hour_cos`, `dow_sin`, and `dow_cos`; do not pass these columns to the main LogisticRegression or LightGBM models. `engineer_dummy_time_features` remains as a compatibility alias.
+- `engineer_time_features(df)` returns integer `hour` (0–23) and `dow` (0–6), using UTC and Monday=0 (pandas `dayofweek`). LightGBM consumes these integer columns directly. For LogisticRegression, one-hot encode `hour` and `dow` (called `weekday` in the existing notebook if that naming is retained) in the model preprocessing pipeline; apply `StandardScaler` to numeric model features there. Do not expand categories or scale values in the time feature function.
+- Circular `hour_sin`/`hour_cos`/`dow_sin`/`dow_cos` features are not provided. Add them next to `engineer_time_features` only when a time-based DummyModel baseline exists; never feed them to the main LogisticRegression or LightGBM models.
 - Do not add `is_peak` or `days_since_start`. Trees can split on `hour` directly, and a trend feature extrapolates badly on validation and test data where values fall outside the training range.
 
-### 1.6 Title embeddings for LightGBM
-- `sentence-transformers/all-MiniLM-L6-v2`, 384-d, normalised. Embed once and cache to `.npy` together with the `id`
-  order, then look rows up by `id` (never by position). `hstack` the result onto the sparse matrix.
-- Add `sentence-transformers` to `pyproject.toml`.
+### 1.6 Title embeddings for LightGBM (dropped)
+- MiniLM title embeddings were dropped: the shipped LightGBM model uses the TF-IDF title block only, and `embeddings.py` was removed.
 
 ---
 
@@ -111,7 +104,7 @@ On test, report twice: all rows, and **first-time URLs only**. A large gap means
 
 ### 2.2 Models (in this order)
 1. Logistic baselines, re-run with the new metrics: metadata only, TF-IDF only, TF-IDF + metadata, then + history.
-2. **LightGBM classifier**: fix `NUM_FEATURES` / `CAT_FEATURES` to the real column names, add MiniLM, history and queue features.
+2. **LightGBM classifier**: fix `NUM_FEATURES` / `CAT_FEATURES` to the real column names, add history and queue features.
    Try `scale_pos_weight` ∈ {1, √(neg/pos), neg/pos}.
 3. **LightGBM regressor** on `log1p(points)`: same features, `objective="regression"`. Use it for full-list ranking and keep
    the classifier for top-10 picking.
@@ -152,15 +145,14 @@ The vector store holds about 156 viral posts (14-day window), so hybrid BM25 + R
 - **Queue leak test:** assert that `same_author_today` at row i only counts rows with `t < t_i`.
 - **`assert_no_leak`** passes on the real feature set and fails when `num_comments` is deliberately added.
 - **Index check:** every `engineer_*` function returns the input's index, and `df.join(...)` adds no NaN rows.
-- **End to end:** run the notebook top to bottom and produce one ablation table on val (top-10/day ± CI, lift,
-  Spearman, PR-AUC): baseline → + preproc → + history → + queue → + MiniLM → regression → blend. Then run test once.
+- **Feature pipeline end to end:** call `build_features` directly on raw data, then `model_frame`; this must work without notebook state. Produce the Phase 1 leakage, index, history and queue checks.
+- **Model evaluation (Phase 2):** the notebook may consume the pipeline output for the val ablation table (top-10/day ± CI, lift, Spearman, PR-AUC) and final one-time test run; it is optional and not a feature-pipeline dependency.
 - **RAG:** `ask("what are the common topics?")` should agree with the `main_topic` counts, and a domain-specific query
   (e.g. "GitHub projects") should return matching posts.
 
 ## Critical files
-- `title_url_preproc.py`: title additions, history (generalised from the teammate's function) and queue features
-- `data_playground.ipynb`: dedup cell (remove), baseline-features cell, `evaluate()`, LightGBM / CV / DistilBERT / blend cells, RAG cells
-- `pyproject.toml`: add `sentence-transformers`
+- `src/hacker_news_insights/`: the standalone Phase 1 feature package (`pipeline.py` entry point, `features.py`, `history.py`, `modeling.py` leak guard and preprocessing, `keywords.py`)
+- `data_playground.ipynb`: optional Phase 2 model/evaluation and RAG consumer; feature generation does not depend on it
 - `raw_data/hacker_news_data_30_11.json`: data source (639K rows, all ids unique)
 
 ---
