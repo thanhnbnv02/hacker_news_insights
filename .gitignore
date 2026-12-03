@@ -10,3 +10,5 @@ raw_data/
 *.bin
 *.ipynb
 .ipynb_checkpoints/
+
+models/
