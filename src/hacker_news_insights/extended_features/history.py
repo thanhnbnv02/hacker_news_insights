@@ -224,7 +224,7 @@ def _settled_outcome_features(
     return output
 
 
-def _validate_history_params(
+def validate_history_params(
     p0: float, settle: str | pd.Timedelta, m: float
 ) -> pd.Timedelta:
     """Validate the shared history parameters and return ``settle`` as a Timedelta."""
@@ -261,7 +261,7 @@ def add_history_features(
     missing = required - set(data.columns)
     if missing:
         raise ValueError(f"Missing required columns: {sorted(missing)}")
-    settle_delta = _validate_history_params(p0, settle, m)
+    settle_delta = validate_history_params(p0, settle, m)
 
     keys = _canonical_url_keys(data[key]) if key == "url" else data[key]
     codes, _ = pd.factorize(_clean_identity_keys(keys))

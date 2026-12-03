@@ -20,9 +20,9 @@ from .history import (
     HIT_THRESHOLD,
     SETTLE_LAG,
     SMOOTHING_M,
-    _validate_history_params,
     add_history_features,
     engineer_queue_features,
+    validate_history_params,
 )
 
 REQUIRED_RAW_COLUMNS = ["id", "title", "url", "points", "author", "created_at_i"]
@@ -57,7 +57,7 @@ def build_features(
         raise ValueError(f"Missing required raw columns: {sorted(missing)}")
     if raw["id"].isna().any() or raw["id"].astype(str).duplicated().any():
         raise ValueError("id values must be present and unique")
-    settle_delta = _validate_history_params(p0, settle, smoothing_m)
+    settle_delta = validate_history_params(p0, settle, smoothing_m)
 
     working = raw[REQUIRED_RAW_COLUMNS].reset_index(drop=True)
     working["datetime_utc"] = pd.to_datetime(
