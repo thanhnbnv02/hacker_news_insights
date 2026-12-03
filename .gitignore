@@ -12,3 +12,4 @@ raw_data/
 .ipynb_checkpoints/
 tests/
 claude.md
+models/
