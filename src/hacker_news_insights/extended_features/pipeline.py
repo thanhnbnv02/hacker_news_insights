@@ -8,7 +8,6 @@ only use stories settled at least three days before the story being scored.
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from .features import (
@@ -21,6 +20,7 @@ from .history import (
     HIT_THRESHOLD,
     SETTLE_LAG,
     SMOOTHING_M,
+    _validate_history_params,
     add_history_features,
     engineer_queue_features,
 )
@@ -57,13 +57,7 @@ def build_features(
         raise ValueError(f"Missing required raw columns: {sorted(missing)}")
     if raw["id"].isna().any() or raw["id"].astype(str).duplicated().any():
         raise ValueError("id values must be present and unique")
-    if not np.isfinite(p0) or not 0 <= p0 <= 1:
-        raise ValueError("p0 must be the finite training base rate in [0, 1]")
-    settle_delta = pd.Timedelta(settle)
-    if settle_delta < SETTLE_LAG:
-        raise ValueError("settle cannot be shorter than the required 3-day lag")
-    if not np.isfinite(smoothing_m) or smoothing_m <= 0:
-        raise ValueError("smoothing_m must be finite and greater than zero")
+    settle_delta = _validate_history_params(p0, settle, smoothing_m)
 
     working = raw[REQUIRED_RAW_COLUMNS].reset_index(drop=True)
     working["datetime_utc"] = pd.to_datetime(

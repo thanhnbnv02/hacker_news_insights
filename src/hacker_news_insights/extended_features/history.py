@@ -125,6 +125,8 @@ def engineer_queue_features(
 
     day_codes, days = pd.factorize(utc_times.dt.normalize())
     same_day_keys = {
+        # The default "none" is already a missing-key sentinel; the parameter is for
+        # callers whose URL features use another placeholder for stories without a host.
         "same_domain_today": (
             data[domain_col],
             (*missing_key_sentinels, no_domain_sentinel),
@@ -134,6 +136,7 @@ def engineer_queue_features(
     }
     for name, (keys, sentinels) in same_day_keys.items():
         key_codes, _ = pd.factorize(_clean_identity_keys(keys, sentinels))
+        # One integer id per (key, UTC day), so prior counts restart every day.
         group_codes = np.where(key_codes >= 0, key_codes * len(days) + day_codes, -1)
         features[name] = np.log1p(_prior_counts(group_codes, utc_times))
     return pd.DataFrame(features, index=data.index)
@@ -221,6 +224,20 @@ def _settled_outcome_features(
     return output
 
 
+def _validate_history_params(
+    p0: float, settle: str | pd.Timedelta, m: float
+) -> pd.Timedelta:
+    """Validate the shared history parameters and return ``settle`` as a Timedelta."""
+    if not np.isfinite(p0) or not 0 <= p0 <= 1:
+        raise ValueError("p0 must be the finite training base rate in [0, 1]")
+    if not np.isfinite(m) or m <= 0:
+        raise ValueError("m (smoothing) must be finite and greater than zero")
+    settle_delta = pd.Timedelta(settle)
+    if settle_delta < SETTLE_LAG:
+        raise ValueError("settle cannot be shorter than the required 3-day lag")
+    return settle_delta
+
+
 def add_history_features(
     data: pd.DataFrame,
     p0: float,
@@ -244,13 +261,7 @@ def add_history_features(
     missing = required - set(data.columns)
     if missing:
         raise ValueError(f"Missing required columns: {sorted(missing)}")
-    if not np.isfinite(m) or m <= 0:
-        raise ValueError("m must be a finite number greater than zero")
-    if not np.isfinite(p0) or not 0 <= p0 <= 1:
-        raise ValueError("p0 must be between 0 and 1")
-    settle_delta = pd.Timedelta(settle)
-    if settle_delta < SETTLE_LAG:
-        raise ValueError("settle cannot be shorter than the required 3-day lag")
+    settle_delta = _validate_history_params(p0, settle, m)
 
     keys = _canonical_url_keys(data[key]) if key == "url" else data[key]
     codes, _ = pd.factorize(_clean_identity_keys(keys))
@@ -271,12 +282,8 @@ def add_history_features(
     prior = _prior_counts(codes, times).astype(np.float64)
     prior[~valid] = np.nan
 
-    output = pd.DataFrame(index=data.index)
     if key == "url_domain":
-        output["domain_n_posts"] = np.log1p(prior)
-        output["domain_hit_rate"] = outcomes["hit_rate"]
-        return output
-
+        return _domain_history(data.index, prior, outcomes)
     positions = np.flatnonzero(valid)
     activity = pd.DataFrame(
         {
@@ -285,43 +292,77 @@ def add_history_features(
         }
     )
     if key == "author":
-        days_active = np.full(len(data), np.nan)
-        recency = np.full(len(data), np.nan)
-        activity["day"] = activity["time"].dt.normalize()
-        days_active[positions] = (
-            activity.groupby("code")["day"].rank(method="dense") - 1
-        )
-        # Recency is the gap to the previous *distinct* timestamp of the same author.
-        ordered = activity.sort_values(["code", "time"], kind="stable")
-        first_of_time = ~ordered.duplicated(["code", "time"])
-        time_id = first_of_time.cumsum()
-        gaps = (
-            ordered[first_of_time]
-            .groupby("code")["time"]
-            .diff()
-            .dt.total_seconds()
-            .div(3600.0)
-        )
-        gap_by_time = pd.Series(
-            gaps.to_numpy(), index=time_id[first_of_time].to_numpy()
-        )
-        recency[positions[ordered.index.to_numpy()]] = time_id.map(
-            gap_by_time
-        ).to_numpy()
-        output["author_post_count"] = prior
-        output["author_recency"] = recency
-        output["author_days_active"] = days_active
-        output["author_is_new"] = np.where(valid, prior == 0, np.nan)
-        output["author_settled_posts"] = outcomes["n"]
-        output["author_hit_rate"] = outcomes["hit_rate"]
-        output["author_mean_log_points"] = outcomes["mean_log_points"]
-        output["author_ever_viral"] = outcomes["ever_viral"]
-        return output
+        return _author_history(data.index, prior, outcomes, valid, positions, activity)
+    return _url_history(data.index, prior, outcomes, positions, activity)
 
+
+def _domain_history(
+    index: pd.Index, prior: np.ndarray, outcomes: dict[str, np.ndarray]
+) -> pd.DataFrame:
+    """Return the domain's prior post count (log1p) and smoothed settled hit rate."""
+    output = pd.DataFrame(index=index)
+    output["domain_n_posts"] = np.log1p(prior)
+    output["domain_hit_rate"] = outcomes["hit_rate"]
+    return output
+
+
+def _author_history(
+    index: pd.Index,
+    prior: np.ndarray,
+    outcomes: dict[str, np.ndarray],
+    valid: np.ndarray,
+    positions: np.ndarray,
+    activity: pd.DataFrame,
+) -> pd.DataFrame:
+    """Return the author's activity (posts, active days, recency) and settled outcomes.
+
+    ``activity`` holds the code and time of each usable row; ``positions`` maps
+    its rows back to rows of ``index``.
+    """
+    days_active = np.full(len(index), np.nan)
+    recency = np.full(len(index), np.nan)
+    activity = activity.assign(day=activity["time"].dt.normalize())
+    days_active[positions] = activity.groupby("code")["day"].rank(method="dense") - 1
+    # Recency is the gap to the previous *distinct* timestamp of the same author.
+    ordered = activity.sort_values(["code", "time"], kind="stable")
+    first_of_time = ~ordered.duplicated(["code", "time"])
+    time_id = first_of_time.cumsum()
+    gaps = (
+        ordered[first_of_time]
+        .groupby("code")["time"]
+        .diff()
+        .dt.total_seconds()
+        .div(3600.0)
+    )
+    gap_by_time = pd.Series(gaps.to_numpy(), index=time_id[first_of_time].to_numpy())
+    # Posts that share an author and timestamp share a time_id, so they get the same
+    # gap; ordered.index is the activity row, which positions maps back to the data row.
+    recency[positions[ordered.index.to_numpy()]] = time_id.map(gap_by_time).to_numpy()
+    output = pd.DataFrame(index=index)
+    output["author_post_count"] = prior
+    output["author_recency"] = recency
+    output["author_days_active"] = days_active
+    output["author_is_new"] = np.where(valid, prior == 0, np.nan)
+    output["author_settled_posts"] = outcomes["n"]
+    output["author_hit_rate"] = outcomes["hit_rate"]
+    output["author_mean_log_points"] = outcomes["mean_log_points"]
+    output["author_ever_viral"] = outcomes["ever_viral"]
+    return output
+
+
+def _url_history(
+    index: pd.Index,
+    prior: np.ndarray,
+    outcomes: dict[str, np.ndarray],
+    positions: np.ndarray,
+    activity: pd.DataFrame,
+) -> pd.DataFrame:
+    """Return the URL's prior posts, hours since first post, best settled log points."""
     first_time = activity.groupby("code")["time"].transform("min")
-    hours_since_first = np.full(len(data), np.nan)
+    hours_since_first = np.full(len(index), np.nan)
     elapsed = (activity["time"] - first_time).dt.total_seconds().div(3600.0)
     hours_since_first[positions] = elapsed.where(elapsed.gt(0)).to_numpy()
+    output = pd.DataFrame(index=index)
     output["url_n_prior_posts"] = prior
     output["hours_since_url_first_posted"] = hours_since_first
     output["url_best_prior_points"] = outcomes["best_log_points"]
