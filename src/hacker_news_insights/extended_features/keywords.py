@@ -1,10 +1,8 @@
-"""Keyword tables and the regexes derived from them for title and URL features."""
-
-import re
+"""Regex patterns for title prefixes and tags."""
 
 # Prefix order matters: HN Who has to be recognized before Ask HN.
 PREFIX_PATTERNS: dict[str, str] = {
-    "HN Who": r"ask hn\s*:?\s*(?:who is hiring|who wants to be hired|freelancer\?\s*seeker of freelancer)",
+    "HN Who": r"ask hn\s*:?\s*(?:who is hiring|who wants to be hired|freelancer\?\s*seeking freelancer)",
     "Show HN": r"show hn\b",
     "Ask HN": r"ask hn\b",
     "Tell HN": r"tell hn\b",
