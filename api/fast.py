@@ -1,8 +1,9 @@
 """Read-only API over the daily job's output.
 
 The API never loads the model. The daily job (``serving.score_new``) scores
-stories and writes them to ``raw_data/serving/``; this app only reads those
-files, so the job can run while the API keeps serving.
+stories and writes them where ``store.SERVING_URI`` points (a local folder or
+a Cloud Storage folder); this app only reads those files, so the job can run
+while the API keeps serving.
 
 Run: ``uv run uvicorn api.fast:app --reload``
 """
@@ -17,12 +18,9 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from hacker_news_insights.extended_features.history import HIT_THRESHOLD, SETTLE_LAG
+from hacker_news_insights.serving import store
 from hacker_news_insights.serving.model_card import MODELS_DIR, read_card
-from hacker_news_insights.serving.score_new import (
-    PREDICTIONS_FILE,
-    SERVING_DIR,
-    STORIES_FILE,
-)
+from hacker_news_insights.serving.score_new import PREDICTIONS_FILE, STORIES_FILE
 from hacker_news_insights.serving.scoring import CURRENT_MODEL
 
 _CARD = read_card(MODELS_DIR / CURRENT_MODEL)
@@ -79,11 +77,11 @@ class StoryDetail(StorySummary):
 
 
 @lru_cache(maxsize=1)
-def _read_scored_stories(stories_mtime: int, predictions_mtime: int) -> pd.DataFrame:
-    """Read the job's files; the mtimes are the cache key, so a new run triggers a reload."""
-    predictions = pd.read_parquet(SERVING_DIR / PREDICTIONS_FILE)
-    stories = pd.read_parquet(
-        SERVING_DIR / STORIES_FILE,
+def _read_scored_stories(stories_key: str, predictions_key: str) -> pd.DataFrame:
+    """Read the job's files; their version keys are the cache key, so a new run triggers a reload."""
+    predictions = store.read_parquet(PREDICTIONS_FILE)
+    stories = store.read_parquet(
+        STORIES_FILE,
         columns=["id", "title", "url", "points", "created_at_i", "fetched_at"],
     )
     return predictions.merge(stories, on="id", how="inner", validate="one_to_one")
@@ -91,12 +89,12 @@ def _read_scored_stories(stories_mtime: int, predictions_mtime: int) -> pd.DataF
 
 def get_scored_stories() -> pd.DataFrame:
     """Return every scored story joined with its latest fetched fields."""
-    paths = [SERVING_DIR / STORIES_FILE, SERVING_DIR / PREDICTIONS_FILE]
-    if not all(path.exists() for path in paths):
+    names = [STORIES_FILE, PREDICTIONS_FILE]
+    if not all(store.exists(name) for name in names):
         raise HTTPException(
             503, "no predictions yet: run the daily job (make score-new)"
         )
-    return _read_scored_stories(*(path.stat().st_mtime_ns for path in paths))
+    return _read_scored_stories(*(store.version_key(name) for name in names))
 
 
 ScoredStories = Annotated[pd.DataFrame, Depends(get_scored_stories)]

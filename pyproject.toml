@@ -10,6 +10,8 @@ requires-python = ">=3.12,<3.13"
 # Runtime: what the daily job and the API need (the Docker image installs only these).
 dependencies = [
     "fastapi>=0.165.0",
+    "fsspec>=2026.9.0",
+    "gcsfs>=2026.10.1",
     "lightgbm>=4.7.0",
     "numpy==1.26.4",
     "pandas==2.2.3",

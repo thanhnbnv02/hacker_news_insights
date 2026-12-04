@@ -2,10 +2,12 @@
 
 Run ``python -m hacker_news_insights.serving.score_new`` from the repo root.
 
-It keeps two files in ``raw_data/serving/``, each replaced atomically:
+It keeps two files where ``store.SERVING_URI`` points (``raw_data/serving/``
+by default, or a Cloud Storage folder), each replaced whole:
 
 - ``stories.parquet``: every story, with ``fetched_at``, the last time it was
-  fetched. Seeded from the snapshot JSON on the first run.
+  fetched. Seeded from the snapshot JSON on the first run when that file is
+  present locally; on the cloud it is uploaded once (``make upload-serving-data``).
 - ``predictions.parquet``: one row per scored story: ``id``, ``probability``,
   ``shap`` (a JSON object, one key per ``model_frame`` column), ``model_version``
   and ``scored_at``.
@@ -29,9 +31,9 @@ from scipy.special import logit
 from hacker_news_insights.extended_features.history import SETTLE_LAG
 from hacker_news_insights.extended_features.modeling import MODEL_FEATURE_COLUMNS
 
+from . import store
 from .scoring import load_model, score_stories
 
-SERVING_DIR = Path("raw_data/serving")
 STORIES_FILE = "stories.parquet"
 PREDICTIONS_FILE = "predictions.parquet"
 SNAPSHOT_PATH = Path("raw_data/hacker_news_data_30_11.json")
@@ -208,13 +210,6 @@ def merge_predictions(predictions: pd.DataFrame, new: pd.DataFrame) -> pd.DataFr
     )
 
 
-def _write_atomic(frame: pd.DataFrame, path: Path) -> None:
-    """Write ``frame`` next to ``path``, then rename it over ``path``, so readers never see half a file."""
-    tmp = path.with_suffix(".tmp")
-    frame.to_parquet(tmp, index=False)
-    tmp.replace(path)
-
-
 def _run_spider(start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     """Fetch stories created in ``[start, end)`` with the existing scrapy spider."""
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -245,17 +240,16 @@ def main() -> None:
     """Fetch, upsert, score and store; log what changed."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     now = pd.Timestamp.now(tz="UTC").floor("s")
-    SERVING_DIR.mkdir(parents=True, exist_ok=True)
-    stories_path, predictions_path = (
-        SERVING_DIR / STORIES_FILE,
-        SERVING_DIR / PREDICTIONS_FILE,
-    )
-
-    if stories_path.exists():
-        stories = pd.read_parquet(stories_path)
-    else:
+    if store.exists(STORIES_FILE):
+        stories = store.read_parquet(STORIES_FILE)
+    elif SNAPSHOT_PATH.exists():
         stories = seed_stories(pd.read_json(SNAPSHOT_PATH, dtype={"id": str}))
         logger.info("seeded %d stories from %s", len(stories), SNAPSHOT_PATH)
+    else:
+        raise ValueError(
+            f"no {STORIES_FILE} in {store.SERVING_URI} and no snapshot at {SNAPSHOT_PATH} "
+            "to seed it from; upload the stories first (make upload-serving-data)"
+        )
     start = fetch_start(stories)
     fetched = _run_spider(start, now)
     stories = upsert_stories(stories, fetched, start, now)
@@ -263,8 +257,8 @@ def main() -> None:
 
     model, card = load_model()
     predictions = (
-        pd.read_parquet(predictions_path)
-        if predictions_path.exists()
+        store.read_parquet(PREDICTIONS_FILE)
+        if store.exists(PREDICTIONS_FILE)
         else empty_predictions()
     )
     ids = select_targets(stories, predictions, card["model_version"], now)
@@ -283,9 +277,14 @@ def main() -> None:
         predictions, to_predictions(scored, card["model_version"], now)
     )
 
-    _write_atomic(stories, stories_path)
-    _write_atomic(predictions, predictions_path)
-    logger.info("wrote %d stories and %d predictions", len(stories), len(predictions))
+    store.write_parquet(stories, STORIES_FILE)
+    store.write_parquet(predictions, PREDICTIONS_FILE)
+    logger.info(
+        "wrote %d stories and %d predictions to %s",
+        len(stories),
+        len(predictions),
+        store.SERVING_URI,
+    )
 
 
 if __name__ == "__main__":
