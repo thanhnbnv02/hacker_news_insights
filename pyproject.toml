@@ -7,8 +7,23 @@ authors = [
     { name = "Thanh Dinh", email = "thanhbusinessmail@gmail.com" }
 ]
 requires-python = ">=3.12,<3.13"
+# Runtime: what the daily job and the API need (the Docker image installs only these).
 dependencies = [
     "fastapi>=0.165.0",
+    "lightgbm>=4.7.0",
+    "numpy==1.26.4",
+    "pandas==2.2.3",
+    "pyarrow>=21.0.0,<22",  # 22+ needs numpy 2; numpy is pinned to 1.26 for the saved models
+    "scikit-learn>=1.9.1",
+    "scipy>=1.17.1",
+    "scrapy>=2.20.0",
+    "shap>=0.49.1",
+    "uvicorn>=0.55.0",
+]
+
+[dependency-groups]
+# Notebooks, research and tooling. `uv sync` installs these by default; Docker skips them.
+dev = [
     "grpcio==1.76.0",
     "ipdb==0.13.13",
     "ipykernel==6.29.5",
@@ -38,7 +53,6 @@ dependencies = [
     "langgraph-prebuilt==1.0.5",
     "langgraph-sdk==0.3.15",
     "langsmith==0.5.0",
-    "lightgbm>=4.7.0",
     "matplotlib>=3.11.2",
     "nbclient==0.10.2",
     "nbconvert==7.16.6",
@@ -46,25 +60,22 @@ dependencies = [
     "nbresult==0.1.1",
     "notebook==7.3.2",
     "notebook-shim==0.2.4",
-    "numpy==1.26.4",
     "openai==2.54.0",
     "optuna>=5.1.0",
-    "pandas==2.2.3",
     "protobuf==6.33.2",
     "pylint==3.3.4",
     "pypdf==6.4.2",
     "pytest==8.3.4",
     "python-dotenv==1.1.0",
-    "scikit-learn>=1.9.1",
-    "scipy>=1.17.1",
-    "scrapy>=2.20.0",
-    "shap>=0.49.1",
     "torch>=2.15.0",
     "transformers>=5.24.1",
-    "uvicorn>=0.55.0",
     "wikipedia==1.4.0",
 ]
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+# The API lives in api/ at the repo root, outside the installed package.
+pythonpath = ["."]
