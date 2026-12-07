@@ -11,6 +11,9 @@ by default, or a Cloud Storage folder), each replaced whole:
 - ``predictions.parquet``: one row per scored story: ``id``, ``probability``,
   ``shap`` (a JSON object, one key per ``model_frame`` column), ``model_version``
   and ``scored_at``.
+- ``embeddings.parquet``: one row per viral story of the last ``SCORE_WINDOW``
+  (see ``embeddings.py``), written after the two files above so an embedding
+  failure never loses the scores.
 
 History features use the points of stories settled for 3 days, so a story is
 re-fetched until one fetch happens at age >= 3 days. That holds for any
@@ -23,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -32,6 +36,12 @@ from hacker_news_insights.extended_features.history import SETTLE_LAG
 from hacker_news_insights.extended_features.modeling import MODEL_FEATURE_COLUMNS
 
 from . import store
+from .embeddings import (
+    EMBEDDINGS_FILE,
+    empty_embeddings,
+    make_client,
+    refresh_embeddings,
+)
 from .scoring import load_model, score_stories
 
 STORIES_FILE = "stories.parquet"
@@ -210,6 +220,26 @@ def merge_predictions(predictions: pd.DataFrame, new: pd.DataFrame) -> pd.DataFr
     )
 
 
+def update_embeddings(
+    client: Any,
+    stories: pd.DataFrame,
+    predictions: pd.DataFrame,
+    threshold: float,
+    now: pd.Timestamp,
+) -> None:
+    """Embed the viral stories of the last ``SCORE_WINDOW`` that are not embedded yet, and store them."""
+    embeddings = (
+        store.read_parquet(EMBEDDINGS_FILE)
+        if store.exists(EMBEDDINGS_FILE)
+        else empty_embeddings()
+    )
+    updated = refresh_embeddings(
+        client, stories, predictions, embeddings, threshold, now, SCORE_WINDOW
+    )
+    store.write_parquet(updated, EMBEDDINGS_FILE)
+    logger.info("%d stories have embeddings", len(updated))
+
+
 def _run_spider(start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     """Fetch stories created in ``[start, end)`` with the existing scrapy spider."""
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -285,6 +315,8 @@ def main() -> None:
         len(predictions),
         store.SERVING_URI,
     )
+    # After both writes, so an OpenRouter failure never loses the scoring output.
+    update_embeddings(make_client(), stories, predictions, card["threshold"], now)
 
 
 if __name__ == "__main__":
