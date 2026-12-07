@@ -1,0 +1,15 @@
+.git
+.venv
+.env*
+**/__pycache__/
+.pytest_cache/
+*.ipynb
+tests/
+docs/
+api-frontend/
+chroma_openrouter/
+# Job data is mounted at run time (see `make docker-run`), never baked in.
+raw_data/
+# Old flat model files used by the notebook; the image only needs models/<name>/.
+models/*.joblib
+models/*.json
