@@ -13,6 +13,7 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 import numpy as np
+import openai
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
 from openai import OpenAI
@@ -25,7 +26,10 @@ from hacker_news_insights.serving.embeddings import (
     CHAT_MODEL,
     EMBED_MODEL,
     EMBEDDINGS_FILE,
+    MAX_ANSWER_TOKENS,
     NO_MATCH_ANSWER,
+    REASONING_EFFORT,
+    SYSTEM_PROMPT,
     build_prompt,
     embed_texts,
     make_client,
@@ -229,7 +233,9 @@ def ask(
 
     The window is anchored to the newest scored story, as in ``/stories``: a story
     exactly 14 days older is left out. Only stories embedded with the current
-    ``EMBED_MODEL`` are searched.
+    ``EMBED_MODEL`` are searched. Any OpenRouter failure (outage, spent credit,
+    moderation) or a reply without an answer is a 502; the upstream message is not
+    passed on.
     """
     window_start = stories["created_at_i"].max() - ASK_WINDOW.total_seconds()
     current = embeddings.loc[embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]]
@@ -240,14 +246,30 @@ def ask(
     candidates = candidates[candidates["viral"]]
     if candidates.empty:
         return AskResponse(answer=NO_MATCH_ANSWER, sources=[])
-    query_vector = embed_texts(client, [request.question])[0]
-    hits = top_k(query_vector, candidates, request.k)
-    reply = client.chat.completions.create(
-        model=CHAT_MODEL,
-        temperature=0.1,
-        messages=[{"role": "user", "content": build_prompt(request.question, hits)}],
-    )
+    try:
+        query_vector = embed_texts(client, [request.question])[0]
+        hits = top_k(query_vector, candidates, request.k)
+        reply = client.chat.completions.create(
+            model=CHAT_MODEL,
+            temperature=0.1,
+            max_tokens=MAX_ANSWER_TOKENS,
+            # OpenRouter's own form; it maps the effort onto each provider's setting.
+            extra_body={"reasoning": {"effort": REASONING_EFFORT}},
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_prompt(request.question, hits)},
+            ],
+        )
+    except openai.APIError as error:
+        raise HTTPException(
+            502, f"OpenRouter request failed: {type(error).__name__}"
+        ) from error
+    # OpenRouter can answer 200 without choices (or a message) when the provider fails.
+    message = reply.choices[0].message if reply.choices else None
+    answer = message.content if message is not None else None
+    if not answer:
+        raise HTTPException(502, "OpenRouter returned no answer")
     return AskResponse(
-        answer=reply.choices[0].message.content or "",
+        answer=answer,
         sources=[StorySummary(**_summary(row)) for _, row in hits.iterrows()],
     )

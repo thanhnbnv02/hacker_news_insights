@@ -42,6 +42,8 @@ GAR_IMAGE_NAME = $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/$(DOCKER_REPO_NAME)
 SERVING_GCS_URI = gs://$(BUCKET_NAME)/serving
 # One local job run peaked at 1.35 GB RSS (2026-12-04); about 3x headroom.
 JOB_MEMORY ?= 4Gi
+# /ask is public and each call spends OpenRouter credit; few instances bound how fast abuse can spend it.
+API_MAX_INSTANCES ?= 2
 ADC_FILE = $(HOME)/.config/gcloud/application_default_credentials.json
 
 .PHONY: create-repo create-bucket create-secret upload-serving-data docker-run-gcs \
@@ -86,6 +88,7 @@ push-docker:
 deploy-api:
 	gcloud run deploy $(CLOUD_RUN_SERVICE) --image $(GAR_IMAGE_NAME):prod \
 		--region $(GCP_REGION) --memory 2Gi --allow-unauthenticated \
+		--max-instances $(API_MAX_INSTANCES) \
 		--set-env-vars SERVING_URI=$(SERVING_GCS_URI) \
 		--set-secrets OPENROUTER_API_KEY=openrouter-api-key:latest
 
