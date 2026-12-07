@@ -11,8 +11,8 @@ from sklearn.feature_extraction.text import CountVectorizer
 from IPython.display import Markdown
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
-EMBED_MODEL = "nvidia/nemotron-3.5-embed-1b:free"
-CHAT_MODEL = "nvidia/nemotron-3.5-lightning:free"
+EMBED_MODEL = "openai/text-embedding-3-large"
+CHAT_MODEL = "openai/gpt-6-luna"
 VIRAL_POINT = 100
 WINDOW_DAYS = 14
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
