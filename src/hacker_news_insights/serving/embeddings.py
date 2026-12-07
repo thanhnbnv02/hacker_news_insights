@@ -34,8 +34,10 @@ ASK_WINDOW = pd.Timedelta(days=14)
 NO_MATCH_ANSWER = "No matching viral posts in the window."
 OFF_TOPIC_ANSWER = "I can only answer questions about recent viral Hacker News posts."
 # CHAT_MODEL reasons before answering and the cap counts those tokens too, so the effort
-# stays low; together they bound what one public /ask call can cost.
-MAX_ANSWER_TOKENS = 1000
+# stays low; together they bound what one public /ask call can cost (about $0.001).
+# Measured 2026-12-07 at low effort: an analytic question used up to 1352 tokens
+# (890 of them reasoning) and hit a 1000 cap; simple questions stay under 650.
+MAX_ANSWER_TOKENS = 2000
 REASONING_EFFORT = "low"
 SYSTEM_PROMPT = f"""You describe the Hacker News posts listed in the user message: what they are \
 about, their themes and trends, and which posts match a subject.
