@@ -31,6 +31,7 @@ build-docker-local:
 # The API reads the job's files, mounted read-only.
 docker-run:
 	docker run --rm -p 127.0.0.1:8080:8080 \
+		-e OPENROUTER_API_KEY \
 		-v "$(CURDIR)/raw_data/serving:/app/raw_data/serving:ro" "$(IMAGE_NAME)"
 
 run-demo:
@@ -43,8 +44,8 @@ SERVING_GCS_URI = gs://$(BUCKET_NAME)/serving
 JOB_MEMORY ?= 4Gi
 ADC_FILE = $(HOME)/.config/gcloud/application_default_credentials.json
 
-.PHONY: create-repo create-bucket upload-serving-data docker-run-gcs build-docker-cloud \
-	push-docker deploy-api deploy-job run-job schedule-job
+.PHONY: create-repo create-bucket create-secret upload-serving-data docker-run-gcs \
+	build-docker-cloud push-docker deploy-api deploy-job run-job schedule-job
 
 create-repo:
 	gcloud artifacts repositories create $(DOCKER_REPO_NAME) \
@@ -52,6 +53,14 @@ create-repo:
 
 create-bucket:
 	gcloud storage buckets create gs://$(BUCKET_NAME) --location=$(GCP_REGION)
+
+# One-time: store $OPENROUTER_API_KEY (exported in your shell) in Secret Manager and let the
+# default Compute Engine service account, which runs the API and the job, read it.
+create-secret:
+	printf %s "$$OPENROUTER_API_KEY" | gcloud secrets create openrouter-api-key --data-file=-
+	gcloud secrets add-iam-policy-binding openrouter-api-key \
+		--member "serviceAccount:$$(gcloud projects describe $(GCP_PROJECT) --format='value(projectNumber)')-compute@developer.gserviceaccount.com" \
+		--role roles/secretmanager.secretAccessor
 
 # One-time: the bucket's starting state is the local job output.
 upload-serving-data:
@@ -64,6 +73,7 @@ docker-run-gcs:
 		-v "$(ADC_FILE):/tmp/adc.json:ro" \
 		-e GOOGLE_APPLICATION_CREDENTIALS=/tmp/adc.json \
 		-e GOOGLE_CLOUD_PROJECT=$(GCP_PROJECT) \
+		-e OPENROUTER_API_KEY \
 		-e SERVING_URI=$(SERVING_GCS_URI) "$(IMAGE_NAME)"
 
 # Cloud Run runs amd64; the Mac is arm64.
@@ -76,14 +86,16 @@ push-docker:
 deploy-api:
 	gcloud run deploy $(CLOUD_RUN_SERVICE) --image $(GAR_IMAGE_NAME):prod \
 		--region $(GCP_REGION) --memory 2Gi --allow-unauthenticated \
-		--set-env-vars SERVING_URI=$(SERVING_GCS_URI)
+		--set-env-vars SERVING_URI=$(SERVING_GCS_URI) \
+		--set-secrets OPENROUTER_API_KEY=openrouter-api-key:latest
 
 deploy-job:
 	gcloud run jobs deploy $(CLOUD_RUN_JOB) --image $(GAR_IMAGE_NAME):prod \
 		--region $(GCP_REGION) --command python \
 		--args=-m,hacker_news_insights.serving.score_new \
 		--memory $(JOB_MEMORY) --cpu 4 --task-timeout 3600 --max-retries 1 \
-		--set-env-vars SERVING_URI=$(SERVING_GCS_URI)
+		--set-env-vars SERVING_URI=$(SERVING_GCS_URI) \
+		--set-secrets OPENROUTER_API_KEY=openrouter-api-key:latest
 
 run-job:
 	gcloud run jobs execute $(CLOUD_RUN_JOB) --region $(GCP_REGION) --wait

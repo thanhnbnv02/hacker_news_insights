@@ -14,6 +14,7 @@ dependencies = [
     "gcsfs>=2026.10.1",
     "lightgbm>=4.7.0",
     "numpy==1.26.4",
+    "openai==2.54.0",
     "pandas==2.2.3",
     "pyarrow>=21.0.0,<22",  # 22+ needs numpy 2; numpy is pinned to 1.26 for the saved models
     "scikit-learn>=1.9.1",
@@ -62,7 +63,6 @@ dev = [
     "nbresult==0.1.1",
     "notebook==7.3.2",
     "notebook-shim==0.2.4",
-    "openai==2.54.0",
     "optuna>=5.1.0",
     "protobuf==6.33.2",
     "pylint==3.3.4",

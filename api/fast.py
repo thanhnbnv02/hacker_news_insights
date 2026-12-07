@@ -15,13 +15,26 @@ from typing import Annotated, Literal
 import numpy as np
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
+from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from hacker_news_insights.extended_features.history import HIT_THRESHOLD, SETTLE_LAG
 from hacker_news_insights.serving import store
+from hacker_news_insights.serving.embeddings import (
+    ASK_WINDOW,
+    CHAT_MODEL,
+    EMBED_MODEL,
+    EMBEDDINGS_FILE,
+    NO_MATCH_ANSWER,
+    build_prompt,
+    embed_texts,
+    make_client,
+    top_k,
+)
 from hacker_news_insights.serving.model_card import MODELS_DIR, read_card
 from hacker_news_insights.serving.score_new import PREDICTIONS_FILE, STORIES_FILE
 from hacker_news_insights.serving.scoring import CURRENT_MODEL
+from hacker_news_insights.serving.viral import label_viral
 
 _CARD = read_card(MODELS_DIR / CURRENT_MODEL)
 # Both come from the served model's card, written by code (model_card.py), never typed in.
@@ -70,6 +83,20 @@ class Prediction(BaseModel):
     )
 
 
+class AskRequest(BaseModel):
+    """A question about the recent viral stories."""
+
+    question: str = Field(min_length=1, max_length=500)
+    k: int = Field(25, ge=1, le=50, description="How many stories to answer from.")
+
+
+class AskResponse(BaseModel):
+    """The answer and the stories it was drawn from, most similar first."""
+
+    answer: str
+    sources: list[StorySummary]
+
+
 class StoryDetail(StorySummary):
     """One story with its full explanation."""
 
@@ -82,7 +109,15 @@ def _read_scored_stories(stories_key: str, predictions_key: str) -> pd.DataFrame
     predictions = store.read_parquet(PREDICTIONS_FILE)
     stories = store.read_parquet(
         STORIES_FILE,
-        columns=["id", "title", "url", "points", "created_at_i", "fetched_at"],
+        columns=[
+            "id",
+            "title",
+            "url",
+            "points",
+            "num_comments",
+            "created_at_i",
+            "fetched_at",
+        ],
     )
     return predictions.merge(stories, on="id", how="inner", validate="one_to_one")
 
@@ -100,22 +135,30 @@ def get_scored_stories() -> pd.DataFrame:
 ScoredStories = Annotated[pd.DataFrame, Depends(get_scored_stories)]
 
 
-def label_viral(stories: pd.DataFrame, threshold: float) -> pd.DataFrame:
-    """Add ``viral`` and ``viral_source`` using the viral rule.
+@lru_cache(maxsize=1)
+def _read_embeddings(embeddings_key: str) -> pd.DataFrame:
+    """Read the job's embeddings; the file's version key is the cache key."""
+    return store.read_parquet(EMBEDDINGS_FILE)
 
-    A story is settled when its stored points were fetched at least
-    ``SETTLE_LAG`` after posting: it is then viral if ``points > HIT_THRESHOLD``.
-    Otherwise it is fresh, and viral if ``probability >= threshold``. Settledness
-    comes from the stored data, not the clock, so a late job run never judges a
-    story on points that were still climbing.
-    """
-    created = pd.to_datetime(stories["created_at_i"], unit="s", utc=True)
-    is_settled = stories["fetched_at"] - created >= SETTLE_LAG
-    return stories.assign(
-        viral=(is_settled & (stories["points"] > HIT_THRESHOLD))
-        | (~is_settled & (stories["probability"] >= threshold)),
-        viral_source=is_settled.map({True: "points", False: "model"}),
-    )
+
+def get_embeddings() -> pd.DataFrame:
+    """Return the stored story embeddings."""
+    if not store.exists(EMBEDDINGS_FILE):
+        raise HTTPException(
+            503, "no embeddings yet: run the daily job (make score-new)"
+        )
+    return _read_embeddings(store.version_key(EMBEDDINGS_FILE))
+
+
+Embeddings = Annotated[pd.DataFrame, Depends(get_embeddings)]
+
+
+def get_openrouter() -> OpenAI:
+    """Return the OpenRouter client; tests override this dependency."""
+    return make_client()
+
+
+OpenRouter = Annotated[OpenAI, Depends(get_openrouter)]
 
 
 def _summary(row: pd.Series) -> dict:
@@ -172,4 +215,39 @@ def get_story(story_id: str, stories: ScoredStories) -> StoryDetail:
             base_value=BASE_VALUE,
             shap=json.loads(row["shap"]),
         ),
+    )
+
+
+@app.post("/ask")
+def ask(
+    request: AskRequest,
+    stories: ScoredStories,
+    embeddings: Embeddings,
+    client: OpenRouter,
+) -> AskResponse:
+    """Answer a question from the viral stories of the 14 days before the newest story.
+
+    The window is anchored to the newest scored story, as in ``/stories``: a story
+    exactly 14 days older is left out. Only stories embedded with the current
+    ``EMBED_MODEL`` are searched.
+    """
+    window_start = stories["created_at_i"].max() - ASK_WINDOW.total_seconds()
+    current = embeddings.loc[embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]]
+    candidates = stories.merge(current, on="id", how="inner", validate="one_to_one")
+    candidates = label_viral(
+        candidates[candidates["created_at_i"] > window_start], THRESHOLD
+    )
+    candidates = candidates[candidates["viral"]]
+    if candidates.empty:
+        return AskResponse(answer=NO_MATCH_ANSWER, sources=[])
+    query_vector = embed_texts(client, [request.question])[0]
+    hits = top_k(query_vector, candidates, request.k)
+    reply = client.chat.completions.create(
+        model=CHAT_MODEL,
+        temperature=0.1,
+        messages=[{"role": "user", "content": build_prompt(request.question, hits)}],
+    )
+    return AskResponse(
+        answer=reply.choices[0].message.content or "",
+        sources=[StorySummary(**_summary(row)) for _, row in hits.iterrows()],
     )
