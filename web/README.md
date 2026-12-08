@@ -1,13 +1,15 @@
 # Web front-end
 
-A small TypeScript app over the API in `api/fast.py`, in Hacker News colours. It is the
-backup UI next to the Streamlit demo.
+HN Insights: a small TypeScript app over the API in `api/fast.py`. It is the backup UI
+next to the Streamlit frontend (`frontend/`), with the same pages and wording, in our
+orange-and-paper colours.
 
 | Page | URL | Endpoint |
 |---|---|---|
-| Front page: the last 24 h of stories (newest, viral, likeliest) | `/` | `GET /stories` |
-| One story: facts and why the model scored it | `/story/<id>` | `GET /stories/{id}` |
-| Ask: type a question or click one under "People also ask" | `/ask?q=…` | `POST /ask` |
+| Predict: the last 24 h of stories, filterable and sortable | `/` | `GET /stories` |
+| Story analysis: score, verdict and why | `/story/<id>` | `GET /stories/{id}` |
+| How it works: the score and the status labels | `/how-it-works` | none |
+| Ask HN: type a question or pick one under "People also ask" | `/ask?q=…` | `POST /ask` |
 
 No UI framework: plain DOM code, built with Vite.
 
@@ -50,7 +52,7 @@ nginx, so the API never sees them. Unknown app paths load `index.html` (client-s
 make build-web-local                                   # image hn-web, tests included
 make docker-run-web                                    # :8081, forwarding to make run-api
 make docker-run-web WEB_API_URL=https://hn-api-….run.app   # or to the cloud API
-make check-web WEB_URL=http://localhost:8081           # 26 curl checks; ASK=--ask adds one real /ask
+make check-web WEB_URL=http://localhost:8081           # 27 curl checks; ASK=--ask adds one real /ask
 
 make build-web-cloud push-web deploy-web               # Cloud Run service hn-web
 ```

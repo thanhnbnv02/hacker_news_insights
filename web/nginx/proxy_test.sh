@@ -40,6 +40,7 @@ echo "== app"
 check "home page" 200 "$BASE/"
 check "story deep link falls back to index.html" 200 "$BASE/story/50793379"
 check "ask deep link falls back to index.html" 200 "$BASE/ask?q=hello"
+check "how-it-works deep link falls back to index.html" 200 "$BASE/how-it-works"
 asset=$(curl -s "$BASE/" | grep -o '/assets/[^"]*\.js' | head -1)
 if [ -n "$asset" ]; then
     check "built script" 200 "$BASE$asset"

@@ -25,7 +25,7 @@ export function topContributions(shap: Record<string, number>, top: number): Sha
     ...sorted.slice(0, top),
     {
       name: null,
-      label: `${plural(rest.length, "other input")}`,
+      label: `${plural(rest.length, "other feature")} combined`,
       value: rest.reduce((sum, row) => sum + row.value, 0),
     },
   ];

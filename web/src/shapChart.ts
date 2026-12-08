@@ -11,21 +11,21 @@ export function shapChart(rows: ShapRow[]): HTMLTableElement {
   return h(
     "table",
     { class: "shap" },
-    h("caption", { class: "visually-hidden" }, "Contribution of each model input, in log-odds"),
+    h("caption", { class: "visually-hidden" }, "Contribution of each feature to the model output, in log-odds"),
     h(
       "thead",
       {},
       h(
         "tr",
         {},
-        h("th", { scope: "col" }, "input"),
+        h("th", { scope: "col" }, "Feature"),
         h(
           "th",
           { scope: "col", class: "shap-axis-head" },
-          h("span", {}, "← away", h("span", { class: "wide-only" }, " from viral")),
-          h("span", {}, "toward", h("span", { class: "wide-only" }, " viral"), " →"),
+          h("span", {}, "← lower", h("span", { class: "wide-only" }, " score")),
+          h("span", {}, "higher", h("span", { class: "wide-only" }, " score"), " →"),
         ),
-        h("th", { scope: "col", class: "num" }, "log-odds"),
+        h("th", { scope: "col", class: "num" }, "Contribution"),
       ),
     ),
     h("tbody", {}, ...rows.map((row) => shapRow(row, largest))),
@@ -37,7 +37,7 @@ function shapRow(row: ShapRow, largest: number): HTMLTableRowElement {
   const direction = row.name === null ? "other" : row.value >= 0 ? "toward" : "away";
   const side = row.value >= 0 ? `left:50%;width:${share}%` : `right:50%;width:${share}%`;
   const effect =
-    row.value === 0 ? "no effect" : row.value > 0 ? "pushes toward viral" : "pushes away from viral";
+    row.value === 0 ? "no effect" : row.value > 0 ? "raises the score" : "lowers the score";
   return h(
     "tr",
     {

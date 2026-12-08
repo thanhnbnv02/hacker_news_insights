@@ -61,7 +61,7 @@ describe("shap", () => {
   it("keeps the top inputs and sums the rest into one row, losing nothing", () => {
     const rows = topContributions(story.prediction.shap, 12);
     expect(rows).toHaveLength(13);
-    expect(rows[12]).toMatchObject({ name: null, label: "24 other inputs" });
+    expect(rows[12]).toMatchObject({ name: null, label: "24 other features combined" });
     const total = rows.reduce((sum, row) => sum + row.value, 0);
     const expected = Object.values(story.prediction.shap).reduce((sum, value) => sum + value, 0);
     expect(total).toBeCloseTo(expected, 12);

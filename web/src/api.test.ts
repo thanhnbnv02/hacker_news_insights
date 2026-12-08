@@ -65,7 +65,9 @@ describe("api", () => {
 
 describe("routes", () => {
   it("maps paths to views", () => {
-    expect(matchRoute("/")).toEqual({ name: "stories" });
+    expect(matchRoute("/")).toEqual({ name: "predict" });
+    expect(matchRoute("/how-it-works")).toEqual({ name: "how" });
+    expect(matchRoute("/how-it-works/")).toEqual({ name: "how" });
     expect(matchRoute("/ask")).toEqual({ name: "ask" });
     expect(matchRoute("/story/50793379")).toEqual({ name: "story", id: "50793379" });
     expect(matchRoute("/story/")).toEqual({ name: "notFound" });

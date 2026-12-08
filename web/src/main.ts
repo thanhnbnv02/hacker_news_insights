@@ -1,24 +1,25 @@
 import "./style.css";
+import { icon } from "./components";
 import { h } from "./dom";
-import { matchRoute, startRouter } from "./router";
+import { matchRoute, startRouter, type Route } from "./router";
 import { askView } from "./views/ask";
 import type { ViewContext } from "./views/context";
-import { storiesView } from "./views/stories";
+import { howView } from "./views/how";
+import { predictView } from "./views/predict";
 import { storyView } from "./views/story";
 
-const SITE = "HN Viral";
+const SITE = "HN Insights";
 
-const NAV = [
-  { label: "Stories", href: "/" },
-  { label: "Ask", href: "/ask" },
-] as const;
+const NAV: { label: string; href: string; routes: Route["name"][] }[] = [
+  { label: "Predict", href: "/", routes: ["predict", "story"] },
+  { label: "How it works", href: "/how-it-works", routes: ["how"] },
+  { label: "Ask HN", href: "/ask", routes: ["ask"] },
+];
 
 /** Which nav entry the current URL belongs to. */
 export function activeNav(pathname: string): string | null {
-  const route = matchRoute(pathname);
-  if (route.name === "ask") return "Ask";
-  if (route.name === "stories" || route.name === "story") return "Stories";
-  return null;
+  const route = matchRoute(pathname).name;
+  return NAV.find((item) => item.routes.includes(route))?.label ?? null;
 }
 
 export function mountApp(root: HTMLElement): void {
@@ -33,8 +34,14 @@ export function mountApp(root: HTMLElement): void {
       h(
         "div",
         { class: "topbar-inner" },
-        h("a", { href: "/", class: "brand" }, h("span", { class: "mark", "aria-hidden": "true" }, "V"), h("span", {}, SITE)),
-        h("nav", { class: "topnav", "aria-label": "Sections" }, ...navLinks),
+        h(
+          "a",
+          { href: "/", class: "brand" },
+          h("span", { class: "mark", "aria-hidden": "true" }, icon("trend", 18)),
+          h("span", { class: "brand-name" }, SITE),
+          h("span", { class: "brand-tag" }, "Predicting virality"),
+        ),
+        h("nav", { class: "tabs", "aria-label": "Sections" }, ...navLinks),
       ),
     ),
     main,
@@ -44,10 +51,15 @@ export function mountApp(root: HTMLElement): void {
       h(
         "p",
         {},
-        "A story is viral once it has more than 100 points after 3 days. Until then the model guesses, ",
-        "and its score ranks stories without being a calibrated chance. Stories from ",
+        h("strong", {}, "Viral = more than 100 points"),
+        " on Hacker News. The virality score ranks stories; it is not a % chance.",
+      ),
+      h(
+        "p",
+        { class: "footer-small" },
+        "HN Insights is an independent project and is not affiliated with Hacker News or Y Combinator. Story data comes from public ",
         h("a", { href: "https://news.ycombinator.com/", target: "_blank", rel: "noopener noreferrer" }, "Hacker News"),
-        ".",
+        " listings.",
       ),
     ),
   );
@@ -73,21 +85,24 @@ export function mountApp(root: HTMLElement): void {
       },
     };
     const route = matchRoute(location.pathname);
-    document.title = SITE;
+    document.title = `${SITE} | Predicting Virality`;
     let done: Promise<void> | void = undefined;
     switch (route.name) {
-      case "stories":
-        done = storiesView(main, context);
+      case "predict":
+        done = predictView(main, context);
         break;
       case "story":
         done = storyView(main, route.id, context);
         break;
+      case "how":
+        howView(main, context);
+        break;
       case "ask":
-        context.setTitle("Ask");
+        context.setTitle("Ask HN");
         askView(main, context);
         break;
       default:
-        main.replaceChildren(h("p", { class: "muted" }, "No such page. ", h("a", { href: "/" }, "Back to the stories.")));
+        main.replaceChildren(h("p", { class: "notice notice-muted" }, "No such page. ", h("a", { href: "/" }, "Back to stories.")));
     }
     if (restoreScroll !== null) {
       const signal = controller.signal;

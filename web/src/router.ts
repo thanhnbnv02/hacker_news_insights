@@ -1,13 +1,16 @@
 export type Route =
-  | { name: "stories" }
+  | { name: "predict" }
   | { name: "story"; id: string }
+  | { name: "how" }
   | { name: "ask" }
   | { name: "notFound" };
 
 export function matchRoute(pathname: string): Route {
-  if (pathname === "/" || pathname === "") return { name: "stories" };
-  if (pathname === "/ask" || pathname === "/ask/") return { name: "ask" };
-  const story = /^\/story\/([^/]+)\/?$/.exec(pathname);
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (path === "/" || path === "") return { name: "predict" };
+  if (path === "/how-it-works") return { name: "how" };
+  if (path === "/ask") return { name: "ask" };
+  const story = /^\/story\/([^/]+)$/.exec(path);
   if (story) return { name: "story", id: decodeURIComponent(story[1]) };
   return { name: "notFound" };
 }
