@@ -10,7 +10,7 @@ from hacker_news_insights.extended_features.modeling import model_frame
 from hacker_news_insights.extended_features.pipeline import build_features
 
 from .kinds import KINDS, ViralModel
-from .model_card import MODELS_DIR, model_version, read_card
+from .model_card import MODELS_DIR, model_version, read_served_card
 
 CURRENT_MODEL = "lightgbm_extended"
 """The served model: the folder under ``models/`` that the job scores with and
@@ -24,10 +24,11 @@ def load_model(
     """Return the model saved in ``models_dir/<name>/`` and its card.
 
     Raises if the files changed after the card was written, so a swapped model
-    can't be served with another model's threshold or ``base_value``.
+    can't be served with another model's threshold or ``base_value``, and if
+    the card was picked for another ``FLAGGED_PER_DAY`` (a stale card).
     """
     model_dir = models_dir / name
-    card = read_card(model_dir)
+    card = read_served_card(model_dir)
     if card["kind"] not in KINDS:
         raise ValueError(
             f"{model_dir}: unknown kind {card['kind']!r}, expected one of {sorted(KINDS)}"

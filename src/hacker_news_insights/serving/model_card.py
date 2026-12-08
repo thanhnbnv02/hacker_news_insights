@@ -21,8 +21,8 @@ from .training_data import TEST_START, VAL_START, TrainingData, load_training_da
 
 MODELS_DIR = Path("models")
 CARD_FILE = "card.json"
-# Chosen in threshold_experiment.ipynb: on validation, 32% recall and 17% precision
-# (20 a day caught only 13% of viral stories). Models were still compared at 20 a day.
+# The served operating point, chosen in threshold_experiment.ipynb (see its summary).
+# Models are still compared at evaluate's default of 20 a day.
 FLAGGED_PER_DAY = 80
 
 
@@ -37,7 +37,7 @@ def model_version(kind: str, model_dir: Path) -> str:
 
 
 def pick_threshold(
-    probabilities: np.ndarray, n_days: int, flagged_per_day: int = FLAGGED_PER_DAY
+    probabilities: np.ndarray, n_days: int, flagged_per_day: float
 ) -> float:
     """Return the probability at or above which ``flagged_per_day`` stories a day are flagged.
 
@@ -105,6 +105,21 @@ def write_model_card(
 def read_card(model_dir: Path) -> dict[str, Any]:
     """Return the card written by :func:`write_model_card`."""
     return json.loads((model_dir / CARD_FILE).read_text())
+
+
+def read_served_card(model_dir: Path) -> dict[str, Any]:
+    """Return the card, refusing one picked for another ``FLAGGED_PER_DAY``.
+
+    The card is gitignored and copied into the image at build time, so an image
+    built with a stale card would otherwise serve its old threshold silently.
+    """
+    card = read_card(model_dir)
+    if card["flagged_per_day_target"] != FLAGGED_PER_DAY:
+        raise ValueError(
+            f"{model_dir}: carded for {card['flagged_per_day_target']} flags a day, but the "
+            f"code expects {FLAGGED_PER_DAY}; run `make card` and rebuild the image"
+        )
+    return card
 
 
 def main() -> None:

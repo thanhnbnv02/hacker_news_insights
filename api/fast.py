@@ -35,22 +35,25 @@ from hacker_news_insights.serving.embeddings import (
     make_client,
     top_k,
 )
-from hacker_news_insights.serving.model_card import MODELS_DIR, read_card
+from hacker_news_insights.serving.model_card import MODELS_DIR, read_served_card
 from hacker_news_insights.serving.score_new import PREDICTIONS_FILE, STORIES_FILE
 from hacker_news_insights.serving.scoring import CURRENT_MODEL
 from hacker_news_insights.serving.viral import label_viral
 
-_CARD = read_card(MODELS_DIR / CURRENT_MODEL)
-# Both come from the served model's card, written by code (model_card.py), never typed in.
+# Refuses a stale card (picked for another FLAGGED_PER_DAY), so a bad image fails to start.
+_CARD = read_served_card(MODELS_DIR / CURRENT_MODEL)
+# These come from the served model's card, written by code (model_card.py), never typed in.
 THRESHOLD: float = _CARD["threshold"]
 BASE_VALUE: float = _CARD["base_value"]
 LIST_WINDOW = pd.Timedelta(hours=24)
 
 VIRAL_RULE = (
-    f"A story is viral if it is settled (we hold its points from at least "
-    f"{SETTLE_LAG.days} days after posting) and has more than {HIT_THRESHOLD} points, "
-    f"or, while fresh, if the model's probability is at least the threshold "
-    f"(chosen so about 80 stories a day are flagged on validation)."
+    f"A story is viral if it has more than {HIT_THRESHOLD} points, whatever its age. "
+    f"A story at or under {HIT_THRESHOLD} points is not viral once settled (we hold its "
+    f"points from at least {SETTLE_LAG.days} days after posting); while fresh, it is viral "
+    f"if the model's probability is at least the threshold (chosen so about "
+    f"{_CARD['flagged_per_day_target']} stories a day are flagged on validation; live "
+    f"counts drift with the scores)."
 )
 
 app = FastAPI(title="Hacker News viral stories", description=VIRAL_RULE)
@@ -69,8 +72,9 @@ class StorySummary(BaseModel):
     )
     viral: bool = Field(description=VIRAL_RULE)
     viral_source: Literal["points", "model"] = Field(
-        description="'points' if the story is settled and judged on its real points, "
-        "'model' if it is fresh and judged on the model's probability."
+        description=f"'points' if the story is judged on its real points (more than "
+        f"{HIT_THRESHOLD}, or settled), 'model' if it is fresh, at or under "
+        f"{HIT_THRESHOLD} points, and judged on the model's probability."
     )
 
 
@@ -88,7 +92,7 @@ class Prediction(BaseModel):
 
 
 class AskRequest(BaseModel):
-    """A question about the recent viral stories (more than 100 points)."""
+    """A question about the recent viral stories (more than ``HIT_THRESHOLD`` points)."""
 
     question: str = Field(min_length=1, max_length=500)
     k: int = Field(25, ge=1, le=50, description="How many stories to answer from.")
@@ -229,22 +233,23 @@ def ask(
     embeddings: Embeddings,
     client: OpenRouter,
 ) -> AskResponse:
-    """Answer a question from the stories with more than 100 points of the 14 days before the newest story.
+    """Answer a question from the stories over ``HIT_THRESHOLD`` points of the 14 days before the newest story.
 
-    Only points count, whatever the story's age or score, so a source can be
-    labelled ``viral: false`` by the model in ``/stories``. The window is anchored
-    to the newest scored story, as in ``/stories``: a story exactly 14 days older
-    is left out. Only stories embedded with the current ``EMBED_MODEL`` are
+    Only points count, whatever the story's age or score, so every source is
+    viral by points in ``/stories`` too. The window is anchored to the newest
+    scored story, as in ``/stories``: a story exactly 14 days older is left out. Only stories embedded with the current ``EMBED_MODEL`` are
     searched. Any OpenRouter failure (outage, spent credit, moderation) or a reply
     without an answer is a 502; the upstream message is not passed on.
     """
+    # The job keeps embeddings from its own clock (now - 14 days, inclusive), which starts
+    # minutes later than this window; stories in that gap have no embedding, so aren't searched.
     window_start = stories["created_at_i"].max() - ASK_WINDOW.total_seconds()
     current = embeddings.loc[embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]]
     candidates = stories.merge(current, on="id", how="inner", validate="one_to_one")
     is_candidate = (candidates["created_at_i"] > window_start) & (
         candidates["points"] > HIT_THRESHOLD
     )
-    # label_viral only fills the sources' viral fields, as /stories shows them.
+    # label_viral only fills the sources' viral fields (all "points"), as /stories shows them.
     candidates = label_viral(candidates[is_candidate], THRESHOLD)
     if candidates.empty:
         return AskResponse(answer=NO_MATCH_ANSWER, sources=[])

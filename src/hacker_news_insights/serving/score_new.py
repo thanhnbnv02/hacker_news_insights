@@ -12,7 +12,7 @@ by default, or a Cloud Storage folder), each replaced whole:
   ``shap`` (a JSON object, one key per ``model_frame`` column), ``model_version``
   and ``scored_at``.
 - ``embeddings.parquet``: one row per story of the last ``SCORE_WINDOW`` with more
-  than 100 points (see ``embeddings.py``), written after the two files above so an embedding
+  than ``HIT_THRESHOLD`` points (see ``embeddings.py``), written after the two files above so an embedding
   failure never loses the scores.
 
 History features use the points of stories settled for 3 days, so a story is
