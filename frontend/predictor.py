@@ -509,7 +509,7 @@ def render_predictor():
     summary_cards = [
         ("STORIES (LAST 24H)", f"{len(stories):,}", "#24221E", "Click any title to inspect its score"),
         ("ALREADY VIRAL", f"{already_viral_count:,}", STATUS_PALETTE["Already viral"]["accent"], "Already crossed 100 points on HN"),
-        ("LIKELY VIRAL", f"{likely_viral_count:,}", STATUS_PALETTE["Likely viral"]["accent"], "Under 100 pts, flagged by the model"),
+        ("LIKELY VIRAL", f"{likely_viral_count:,}", STATUS_PALETTE["Likely viral"]["accent"], "At or above 100 points, flagged by the model"),
         ("NOT LIKELY VIRAL", f"{not_likely_count:,}", STATUS_PALETTE["Not likely viral"]["accent"], "Under 100 pts, below model cutoff"),
     ]
     for col, (eyebrow, value, accent, note) in zip(summary_cols, summary_cards):
