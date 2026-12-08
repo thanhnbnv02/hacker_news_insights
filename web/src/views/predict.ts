@@ -190,7 +190,7 @@ export async function predictView(main: HTMLElement, { query, signal, now }: Vie
     rangeText.textContent = `${state.min.toFixed(2)} – ${state.max.toFixed(2)}`;
     statusSelect.value = state.status;
     cards.replaceChildren(
-      summaryCard("all", "Stories (last 24h)", stories.length, state.status === "all", () => setStatus("all")),
+      summaryCard("all", "Stories (last 3 days)", stories.length, state.status === "all", () => setStatus("all")),
       summaryCard("already", "Already viral", counts.already, state.status === "already", () => setStatus("already")),
       summaryCard("likely", "Likely viral", counts.likely, state.status === "likely", () => setStatus("likely")),
       summaryCard("not-likely", "Not likely viral", counts["not-likely"], state.status === "not-likely", () => setStatus("not-likely")),
@@ -234,7 +234,7 @@ function hero(): HTMLElement {
     h(
       "p",
       { class: "lede" },
-      "Assess a story’s viral potential: stories over 100 points, or whose points were checked at least 3 days after posting, are classified by their actual points. Other stories are classified by the model.",
+      "Assess a story’s viral potential in its first 3 days, before its points settle. Stories over 100 points are already viral; the model classifies the rest.",
     ),
   );
 }
@@ -321,7 +321,7 @@ function table(
       h(
         "p",
         { class: "caption" },
-        `Showing ${start + 1}–${start + shown.length} of ${matching.length.toLocaleString("en-US")} matching stories (${stories.length.toLocaleString("en-US")} total in the last 24h).`,
+        `Showing ${start + 1}–${start + shown.length} of ${matching.length.toLocaleString("en-US")} matching stories (${stories.length.toLocaleString("en-US")} total in the last 3 days).`,
       ),
       h(
         "nav",
