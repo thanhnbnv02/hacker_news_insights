@@ -21,8 +21,9 @@ from .training_data import TEST_START, VAL_START, TrainingData, load_training_da
 
 MODELS_DIR = Path("models")
 CARD_FILE = "card.json"
-# Matches the precision@20/day metric the models are tuned on.
-FLAGGED_PER_DAY = 20
+# The served operating point, chosen in threshold_experiment.ipynb (see its summary).
+# Models are still compared at evaluate's default of 20 a day.
+FLAGGED_PER_DAY = 80
 
 
 def model_version(kind: str, model_dir: Path) -> str:
@@ -36,7 +37,7 @@ def model_version(kind: str, model_dir: Path) -> str:
 
 
 def pick_threshold(
-    probabilities: np.ndarray, n_days: int, flagged_per_day: int = FLAGGED_PER_DAY
+    probabilities: np.ndarray, n_days: int, flagged_per_day: float
 ) -> float:
     """Return the probability at or above which ``flagged_per_day`` stories a day are flagged.
 
@@ -72,7 +73,9 @@ def write_model_card(
     _, val, test = time_split(data.outcomes, val_start, test_start)
     test = test[test["datetime_utc"] < test["datetime_utc"].max() - SETTLE_LAG]
     val_proba = model.predict_proba(data.features.loc[val.index])
-    threshold = pick_threshold(val_proba, val["datetime_utc"].dt.date.nunique())
+    threshold = pick_threshold(
+        val_proba, val["datetime_utc"].dt.date.nunique(), FLAGGED_PER_DAY
+    )
     test_flagged = model.predict_proba(data.features.loc[test.index]) >= threshold
     card = {
         "kind": kind,
@@ -84,7 +87,7 @@ def write_model_card(
         "splits": {"val_start": val_start, "test_start": test_start},
         "val": {
             key: value
-            for key, value in evaluate(kind, val, val_proba).items()
+            for key, value in evaluate(kind, val, val_proba, k=FLAGGED_PER_DAY).items()
             if key != "model"
         },
         "test_at_threshold": {
@@ -102,6 +105,21 @@ def write_model_card(
 def read_card(model_dir: Path) -> dict[str, Any]:
     """Return the card written by :func:`write_model_card`."""
     return json.loads((model_dir / CARD_FILE).read_text())
+
+
+def read_served_card(model_dir: Path) -> dict[str, Any]:
+    """Return the card, refusing one picked for another ``FLAGGED_PER_DAY``.
+
+    The card is gitignored and copied into the image at build time, so an image
+    built with a stale card would otherwise serve its old threshold silently.
+    """
+    card = read_card(model_dir)
+    if card["flagged_per_day_target"] != FLAGGED_PER_DAY:
+        raise ValueError(
+            f"{model_dir}: carded for {card['flagged_per_day_target']} flags a day, but the "
+            f"code expects {FLAGGED_PER_DAY}; run `make card` and rebuild the image"
+        )
+    return card
 
 
 def main() -> None:

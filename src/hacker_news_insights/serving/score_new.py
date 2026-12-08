@@ -11,8 +11,8 @@ by default, or a Cloud Storage folder), each replaced whole:
 - ``predictions.parquet``: one row per scored story: ``id``, ``probability``,
   ``shap`` (a JSON object, one key per ``model_frame`` column), ``model_version``
   and ``scored_at``.
-- ``embeddings.parquet``: one row per viral story of the last ``SCORE_WINDOW``
-  (see ``embeddings.py``), written after the two files above so an embedding
+- ``embeddings.parquet``: one row per story of the last ``SCORE_WINDOW`` with more
+  than ``HIT_THRESHOLD`` points (see ``embeddings.py``), written after the two files above so an embedding
   failure never loses the scores.
 
 History features use the points of stories settled for 3 days, so a story is
@@ -220,22 +220,14 @@ def merge_predictions(predictions: pd.DataFrame, new: pd.DataFrame) -> pd.DataFr
     )
 
 
-def update_embeddings(
-    client: Any,
-    stories: pd.DataFrame,
-    predictions: pd.DataFrame,
-    threshold: float,
-    now: pd.Timestamp,
-) -> None:
-    """Embed the viral stories of the last ``SCORE_WINDOW`` that are not embedded yet, and store them."""
+def update_embeddings(client: Any, stories: pd.DataFrame, now: pd.Timestamp) -> None:
+    """Embed the stories of the last ``SCORE_WINDOW`` over 100 points that are not embedded yet, and store them."""
     embeddings = (
         store.read_parquet(EMBEDDINGS_FILE)
         if store.exists(EMBEDDINGS_FILE)
         else empty_embeddings()
     )
-    updated = refresh_embeddings(
-        client, stories, predictions, embeddings, threshold, now, SCORE_WINDOW
-    )
+    updated = refresh_embeddings(client, stories, embeddings, now, SCORE_WINDOW)
     store.write_parquet(updated, EMBEDDINGS_FILE)
     logger.info("%d stories have embeddings", len(updated))
 
@@ -316,7 +308,7 @@ def main() -> None:
         store.SERVING_URI,
     )
     # After both writes, so an OpenRouter failure never loses the scoring output.
-    update_embeddings(make_client(), stories, predictions, card["threshold"], now)
+    update_embeddings(make_client(), stories, now)
 
 
 if __name__ == "__main__":
