@@ -55,7 +55,7 @@ st.markdown(
             line-height: 1.5;
             margin: 0;
         ">
-            Assess a story’s viral potential: stories over 100 points (or at least 3 days old) are classified by their actual points, while fresh stories at or under 100 points are classified by the model.
+            Assess a story’s viral potential: stories over 100 points, or whose points were checked at least 3 days after posting, are classified by their actual points. Other stories are classified by the model.
         </p>
     </div>
     """,
@@ -80,7 +80,7 @@ with score_tab:
             </h2>
             <p style="color: #69645B; font-size: 0.96rem;
                       max-width: 680px; line-height: 1.5; margin: 0;">
-                <strong>Viral = 100+ points</strong> on Hacker News. Our model
+                <strong>Viral = more than 100 points</strong> on Hacker News. Our model
                 scores new stories before the votes roll in.
             </p>
         </div>
@@ -110,15 +110,11 @@ with score_tab:
                                 font-size: 0.75rem; font-weight: 700;
                                 color: #69645B; margin-bottom: 0.3rem;">
                         <span>0.00 · Quiet</span>
-                        <span>0.50</span>
                         <span>1.00 · Strong</span>
                     </div>
                     <div style="height: 12px; border-radius: 999px;
                                 background: linear-gradient(90deg, #66849A 0%, #B85A36 60%, #2E7D5B 100%);
                                 position: relative;">
-                        <div style="position: absolute; left: 50%; top: -3px;
-                                    width: 2px; height: 18px;
-                                    background: #24221E; opacity: 0.35;"></div>
                     </div>
                 </div>
 
@@ -161,7 +157,7 @@ with score_tab:
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.55rem;">
                         <span style="display:inline-block;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;background:rgba(105,100,91,0.13);color:#524E47;border:1px solid rgba(105,100,91,0.30);white-space:nowrap;">Not viral</span>
-                        <span style="font-size:0.86rem;color:#4F4B43;">3+ days old, &le; 100 pts</span>
+                        <span style="font-size:0.86rem;color:#4F4B43;">Points checked 3+ days after posting, &le; 100 pts</span>
                     </div>
                 </div>
             </div>

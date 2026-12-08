@@ -5,7 +5,11 @@
 IMAGE_NAME ?= hn-insights
 KIND ?= lightgbm_extended
 
-.PHONY: test score-new train card run-api build-docker-local docker-run run-demo
+.PHONY: test score-new train card run-api build-docker-local docker-run run-demo frontend-requirements
+
+# Export the Streamlit frontend dependencies for Streamlit Community Cloud.
+frontend-requirements:
+	uv export --only-group frontend --no-hashes --no-emit-project -o frontend/requirements.txt
 
 test:
 	uv run pytest -q

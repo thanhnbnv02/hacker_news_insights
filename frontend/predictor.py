@@ -1,5 +1,4 @@
 import html
-import os
 from urllib.parse import urlparse
 
 import altair as alt
@@ -8,11 +7,8 @@ import requests
 import streamlit as st
 
 
-API_URL = os.environ.get(
-    "HN_API_URL",
-    "https://hn-api-978873921974.europe-west1.run.app",
-).rstrip("/")
-API_TIMEOUT_SECONDS = 90
+from frontend.config import API_TIMEOUT_SECONDS, API_URL
+
 PAGE_SIZE = 20
 
 

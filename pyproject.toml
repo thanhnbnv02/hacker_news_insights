@@ -25,6 +25,12 @@ dependencies = [
 ]
 
 [dependency-groups]
+frontend = [
+    "altair==6.3.0",
+    "pandas==2.2.3",
+    "requests==2.34.2",
+    "streamlit==1.68.0",
+]
 # Notebooks, research and tooling. `uv sync` installs these by default; Docker skips them.
 dev = [
     "grpcio==1.76.0",

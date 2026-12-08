@@ -1,6 +1,6 @@
 import requests
 
-from frontend.predictor import API_URL
+from frontend.config import API_TIMEOUT_SECONDS, API_URL
 
 
 def ask(question: str, k: int = 25) -> dict:
@@ -8,7 +8,7 @@ def ask(question: str, k: int = 25) -> dict:
     response = requests.post(
         f"{API_URL}/ask",
         json={"question": question, "k": k},
-        timeout=120,
+        timeout=API_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
     return response.json()
