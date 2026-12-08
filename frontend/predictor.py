@@ -507,7 +507,7 @@ def render_predictor():
 
     summary_cols = st.columns(4, gap="small")
     summary_cards = [
-        ("STORIES (LAST 24H)", f"{len(stories):,}", "#24221E", "Click any title to inspect its score"),
+        ("STORIES (LAST 3 DAYS)", f"{len(stories):,}", "#24221E", "Click any title to inspect its score"),
         ("ALREADY VIRAL", f"{already_viral_count:,}", STATUS_PALETTE["Already viral"]["accent"], "Already crossed 100 points on HN"),
         ("LIKELY VIRAL", f"{likely_viral_count:,}", STATUS_PALETTE["Likely viral"]["accent"], "At or above 100 points, flagged by the model"),
         ("NOT LIKELY VIRAL", f"{not_likely_count:,}", STATUS_PALETTE["Not likely viral"]["accent"], "Under 100 pts, below model cutoff"),
@@ -690,7 +690,7 @@ def render_predictor():
 
     st.caption(
         f"Showing {start + 1}–{start + len(page_stories)} of "
-        f"{len(filtered):,} matching stories ({len(stories):,} total in the last 24h)."
+        f"{len(filtered):,} matching stories ({len(stories):,} total in the last 3 days)."
     )
 
     # Full-width, aligned table with globally sortable headers

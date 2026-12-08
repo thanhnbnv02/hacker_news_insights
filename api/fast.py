@@ -45,7 +45,8 @@ _CARD = read_served_card(MODELS_DIR / CURRENT_MODEL)
 # These come from the served model's card, written by code (model_card.py), never typed in.
 THRESHOLD: float = _CARD["threshold"]
 BASE_VALUE: float = _CARD["base_value"]
-LIST_WINDOW = pd.Timedelta(hours=24)
+# The list covers the period the model judges: a story's points settle SETTLE_LAG after posting.
+LIST_WINDOW = SETTLE_LAG
 
 VIRAL_RULE = (
     f"A story is viral if it has more than {HIT_THRESHOLD} points, whatever its age. "
@@ -190,11 +191,12 @@ def root() -> dict[str, str]:
 
 @app.get("/stories")
 def list_stories(stories: ScoredStories) -> list[StorySummary]:
-    """Stories posted in the 24 h before the newest scored story, newest first, without SHAP.
+    """Stories posted in the 3 days (``SETTLE_LAG``) before the newest scored story, newest first, without SHAP.
 
-    The window is anchored to the newest story rather than the clock, so a late
-    job run shows the last day of data instead of an empty list. A story exactly
-    24 h older than the newest is left out.
+    That is the period in which the model judges a story at or under 100 points;
+    after it, the story's points settle. The window is anchored to the newest
+    story rather than the clock, so a late job run shows the last 3 days of data
+    instead of an empty list. A story exactly 3 days older than the newest is left out.
     """
     if stories.empty:
         return []
