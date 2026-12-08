@@ -1,0 +1,68 @@
+# Serves the built app and forwards three read-only API calls to the API.
+# ${API_URL} and ${PORT} are filled in when the container starts (NGINX_ENVSUBST_FILTER
+# limits substitution to those two, so nginx's own $variables are left alone).
+
+server {
+    listen ${PORT};
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    include /etc/nginx/snippets/security_headers.conf;
+
+    # ---- API: an allowlist. Everything the browser may ask the API for is below. ----
+
+    location = /api/stories {
+        limit_except GET { deny all; }
+        include /etc/nginx/snippets/api_proxy.conf;
+        proxy_pass ${API_URL}/stories;
+    }
+
+    # One story: /api/stories/<id>, a single path segment.
+    location ~ ^/api/stories/[^/]+$ {
+        limit_except GET { deny all; }
+        rewrite ^/api(/.*)$ $1 break;
+        include /etc/nginx/snippets/api_proxy.conf;
+        proxy_pass ${API_URL};
+    }
+
+    location = /api/ask {
+        limit_except POST { deny all; }
+        client_max_body_size 8k;
+        include /etc/nginx/snippets/api_proxy.conf;
+        proxy_pass ${API_URL}/ask;
+    }
+
+    # Any other API path (docs, openapi.json, health, typos) never reaches the API.
+    location = /api { return 404; }
+    location /api/ {
+        default_type application/json;
+        return 404 '{"detail":"Not Found"}';
+    }
+
+    # `deny all` answers 403; a wrong method is really a 405.
+    error_page 403 = @method_not_allowed;
+    location @method_not_allowed {
+        default_type application/json;
+        return 405 '{"detail":"Method Not Allowed"}';
+    }
+
+    # ---- The app ----
+
+    # Vite fingerprints these file names, so they never change.
+    location /assets/ {
+        include /etc/nginx/snippets/security_headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # Client-side routes (/story/123, /ask?q=...) all load index.html.
+    location / {
+        include /etc/nginx/snippets/security_headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+}

@@ -7,6 +7,8 @@
 tests/
 docs/
 api-frontend/
+# The web front-end has its own image (web/Dockerfile).
+web/
 chroma_openrouter/
 # Job data is mounted at run time (see `make docker-run`), never baked in.
 raw_data/

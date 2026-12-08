@@ -1,0 +1,105 @@
+{
+ "answer": "The posts span a few recurring themes:\n\n- **Trust and dependence on tech platforms:** One post describes Anthropic suspending a user during a crucial business week; another reports fake Meta Ads Manager apps passing Apple’s App Store review.\n- **How we think about technology and risk:** Posts argue for understanding what systems are doing and against fear-driven talk about vulnerabilities. “Computer Disease” adds a broader, critical perspective on computing.\n- **Big-picture change and predictions:** Werner Vogels’ post looks toward technology in 2027 and beyond, while Scott Aaronson’s highly discussed post reacts to an event he describes as momentous.\n- **A lighter human-interest story:** The snorkeling-in-a-Home-Depot-retention-pond story stands apart from the technology-focused posts.\n- **Browser development:** Two low-scoring posts cover Ladybird’s monthly progress.\n\nOverall, the strongest engagement is around platform trust, technology’s risks and consequences, and reactions to major developments.",
+ "sources": [
+  {
+   "id": "50716345",
+   "title": "Anthropic suspended us in the busiest week of the year",
+   "url": "https://weli.dev/blog/anthropic-suspended-us-in-the-most-critical-time-of-the-year/",
+   "points": 511,
+   "created_at_i": 1796139710,
+   "probability": 0.5443644852428543,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50679708",
+   "title": "Computer Disease (2020)",
+   "url": "https://blog.adafruit.com/2020/01/13/richard-feynman-on-computer-disease/",
+   "points": 267,
+   "created_at_i": 1795885945,
+   "probability": 0.5398495070978664,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50723511",
+   "title": "Can we stop with the vulnerability fear, uncertainty and doubt, please",
+   "url": "https://shubs.io/can-we-stop-with-the-vulnerability-fear-uncertainty-and-doubt-please/",
+   "points": 345,
+   "created_at_i": 1796172741,
+   "probability": 0.4705021388095165,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50682381",
+   "title": "The importance of understanding what is going on",
+   "url": "https://blog.jsbarretto.com/post/understanding",
+   "points": 559,
+   "created_at_i": 1795902096,
+   "probability": 0.46606989923730824,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50771101",
+   "title": "This Month in Ladybird – November 2026",
+   "url": "https://ladybird.org/newsletter/2026-11-30/",
+   "points": 2,
+   "created_at_i": 1796454939,
+   "probability": 0.5776003999667065,
+   "viral": true,
+   "viral_source": "model"
+  },
+  {
+   "id": "50784493",
+   "title": "This Month in Ladybird – November 2026",
+   "url": "https://ladybird.org/newsletter/2026-11-30/",
+   "points": 6,
+   "created_at_i": 1796570542,
+   "probability": 0.5194670782689601,
+   "viral": true,
+   "viral_source": "model"
+  },
+  {
+   "id": "50681878",
+   "title": "Werner Vogels' Tech predictions for 2027 and beyond",
+   "url": "https://www.allthingsdistributed.com/2026/11/tech-predictions-for-2027-and-beyond.html",
+   "points": 105,
+   "created_at_i": 1795898858,
+   "probability": 0.17253568086393084,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50646108",
+   "title": "Holy shit holy shit holy shit holy shit: The magnitude of what’s now happening",
+   "url": "https://scottaaronson.blog/?p=10379",
+   "points": 2050,
+   "created_at_i": 1795633887,
+   "probability": 0.3064529127431776,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50714812",
+   "title": "Fake Meta Ads Manager apps passed App Store review; two ran as Apple's top ad",
+   "url": "https://husseinsaleh.com/2026/12/01/fake-meta-ads-manager-apps-pass-app-store-review-apple-ads/",
+   "points": 436,
+   "created_at_i": 1796132175,
+   "probability": 0.2035022753016441,
+   "viral": true,
+   "viral_source": "points"
+  },
+  {
+   "id": "50643129",
+   "title": "A few questions for the guy who went snorkeling in a Home Depot retention pond",
+   "url": "https://www.vox.com/down-to-earth/511999/home-depot-retention-pond-snorkel-joseph-ricketts",
+   "points": 501,
+   "created_at_i": 1795619672,
+   "probability": 0.32360606081786547,
+   "viral": true,
+   "viral_source": "points"
+  }
+ ]
+}
