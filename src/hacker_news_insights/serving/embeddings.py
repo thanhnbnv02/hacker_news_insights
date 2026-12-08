@@ -1,7 +1,9 @@
 """Embed viral stories and search them, for ``POST /ask``.
 
-The daily job (``score_new``) embeds the viral stories of the last
-``SCORE_WINDOW`` and keeps the vectors in ``embeddings.parquet`` next to
+Here a story is viral when it has more than ``HIT_THRESHOLD`` points now, as in
+``data_playground.ipynb``: no model score, settled or not. The daily job
+(``score_new``) embeds those of the last ``SCORE_WINDOW`` and keeps the
+vectors in ``embeddings.parquet`` next to
 ``stories.parquet``. The API reads that file and ranks stories against a
 question by cosine similarity; with about a thousand vectors, brute-force
 numpy is instant, so there is no vector database.
@@ -21,8 +23,7 @@ from hacker_news_insights.base_features.base_features_pipeline import (
     to_datetime_utc,
     transform_features,
 )
-
-from .viral import label_viral
+from hacker_news_insights.extended_features.history import HIT_THRESHOLD
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 EMBED_MODEL = "openai/text-embedding-3-large"
@@ -165,24 +166,19 @@ Answer:"""
 def refresh_embeddings(
     client: Any,
     stories: pd.DataFrame,
-    predictions: pd.DataFrame,
     embeddings: pd.DataFrame,
-    threshold: float,
     now: pd.Timestamp,
     window: pd.Timedelta,
 ) -> pd.DataFrame:
-    """Return ``embeddings`` with every viral story of the last ``window`` embedded.
+    """Return ``embeddings`` with every story of the last ``window`` over ``HIT_THRESHOLD`` points embedded.
 
     Stories already embedded with ``EMBED_MODEL`` are not sent again, and rows
-    older than the window are dropped.
+    older than the window are dropped. A story that passes ``HIT_THRESHOLD``
+    later is embedded on the run after its points are refreshed.
     """
     window_start = now - window
-    scored = stories.merge(
-        predictions[["id", "probability"]], on="id", how="inner", validate="one_to_one"
-    )
-    created = pd.to_datetime(scored["created_at_i"], unit="s", utc=True)
-    labelled = label_viral(scored[created >= window_start], threshold)
-    viral = labelled[labelled["viral"]]
+    created = pd.to_datetime(stories["created_at_i"], unit="s", utc=True)
+    viral = stories[(created >= window_start) & (stories["points"] > HIT_THRESHOLD)]
     ids = select_embed_targets(viral, embeddings, EMBED_MODEL)
     targets = viral[viral["id"].isin(ids)]
     vectors = embed_texts(client, embedding_text(targets).tolist())

@@ -21,8 +21,9 @@ from .training_data import TEST_START, VAL_START, TrainingData, load_training_da
 
 MODELS_DIR = Path("models")
 CARD_FILE = "card.json"
-# Matches the precision@20/day metric the models are tuned on.
-FLAGGED_PER_DAY = 20
+# Chosen in threshold_experiment.ipynb: on validation, 32% recall and 17% precision
+# (20 a day caught only 13% of viral stories). Models were still compared at 20 a day.
+FLAGGED_PER_DAY = 80
 
 
 def model_version(kind: str, model_dir: Path) -> str:
@@ -72,7 +73,9 @@ def write_model_card(
     _, val, test = time_split(data.outcomes, val_start, test_start)
     test = test[test["datetime_utc"] < test["datetime_utc"].max() - SETTLE_LAG]
     val_proba = model.predict_proba(data.features.loc[val.index])
-    threshold = pick_threshold(val_proba, val["datetime_utc"].dt.date.nunique())
+    threshold = pick_threshold(
+        val_proba, val["datetime_utc"].dt.date.nunique(), FLAGGED_PER_DAY
+    )
     test_flagged = model.predict_proba(data.features.loc[test.index]) >= threshold
     card = {
         "kind": kind,
@@ -84,7 +87,7 @@ def write_model_card(
         "splits": {"val_start": val_start, "test_start": test_start},
         "val": {
             key: value
-            for key, value in evaluate(kind, val, val_proba).items()
+            for key, value in evaluate(kind, val, val_proba, k=FLAGGED_PER_DAY).items()
             if key != "model"
         },
         "test_at_threshold": {
