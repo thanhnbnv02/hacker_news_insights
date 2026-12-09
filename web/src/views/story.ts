@@ -78,7 +78,7 @@ export async function storyView(main: HTMLElement, id: string, { signal, now, se
             "p",
             { class: "panel-note" },
             "Relative model score, not a probability.",
-            rank !== null && stories ? ` ${ordinal(rank)} highest of ${stories.length.toLocaleString("en-US")} stories in the last 3 days.` : "",
+            rank !== null && stories ? ` ${ordinal(rank)} highest of ${stories.length.toLocaleString("en-US")} stories in the last 24h.` : "",
           ),
         ),
         h(

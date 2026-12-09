@@ -6,7 +6,7 @@ orange-and-paper colours.
 
 | Page | URL | Endpoint |
 |---|---|---|
-| Predict: the last 3 days of stories, filterable and sortable | `/` | `GET /stories` |
+| Predict: the last 24 h of stories, filterable and sortable | `/` | `GET /stories` |
 | Story analysis: score, verdict and why | `/story/<id>` | `GET /stories/{id}` |
 | How it works: the score and the status labels | `/how-it-works` | none |
 | Ask HN: type a question or pick one under "People also ask" | `/ask?q=…` | `POST /ask` |

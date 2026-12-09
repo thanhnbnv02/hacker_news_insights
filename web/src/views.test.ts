@@ -97,15 +97,15 @@ describe("predict page", () => {
     await predictView(main, context());
     expect(main.querySelector(".eyebrow")?.textContent).toBe("HN Insights");
     expect(main.querySelector("h1")?.textContent).toBe("Can this Hacker News story go viral?");
-    // The list is the 3 days the model judges, so the settled rule is left to the story page.
+    // The list is 24 h, so the settled rule (3+ days) is left to the story page.
     expect(main.querySelector(".lede")?.textContent).toBe(
-      "Assess a story’s viral potential in its first 3 days, before its points settle. Stories over 100 points are already viral; the model classifies the rest.",
+      "Assess a story’s viral potential: stories over 100 points are already viral; the model classifies the rest.",
     );
-    const cards =[...main.querySelectorAll(".summary-card")].map((card) =>
+    const cards = [...main.querySelectorAll(".summary-card")].map((card) =>
       [...card.children].map((child) => child.textContent),
     );
     expect(cards).toEqual([
-      ["Stories (last 3 days)", "63", "Click any title to inspect its score"],
+      ["Stories (last 24h)", "63", "Click any title to inspect its score"],
       ["Already viral", "0", "Already crossed 100 points on HN"],
       ["Likely viral", "24", "Not yet over 100 points, flagged by the model"],
       ["Not likely viral", "39", "Not yet over 100 points, below the model cutoff"],
@@ -118,7 +118,7 @@ describe("predict page", () => {
     expect(rows[0].querySelector(".badge")?.textContent).toBe("Likely viral");
     expect(texts(main, ".stories th")).toEqual(["Story↕", "Points↕", "Model score↓", "Status↕", "Posted↕"]);
     expect(main.querySelector(".table-foot .caption")?.textContent).toBe(
-      "Showing 1–25 of 63 matching stories (63 total in the last 3 days).",
+      "Showing 1–25 of 63 matching stories (63 total in the last 24h).",
     );
     expect(main.querySelector(".pager-text")?.textContent).toBe("Page 1 of 3");
   });
@@ -131,7 +131,7 @@ describe("predict page", () => {
     expect(main.querySelectorAll(".stories tbody tr")).toHaveLength(12);
     expect(location.pathname + location.search).toBe("/?q=ai");
     expect(main.querySelector(".table-foot .caption")?.textContent).toBe(
-      "Showing 1–12 of 12 matching stories (63 total in the last 3 days).",
+      "Showing 1–12 of 12 matching stories (63 total in the last 24h).",
     );
   });
 
@@ -177,7 +177,7 @@ describe("predict page", () => {
   it("restores filters from the URL, clamping a page past the end", async () => {
     await predictView(main, context("status=likely&page=2"));
     expect(main.querySelector(".table-foot .caption")?.textContent).toBe(
-      "Showing 1–24 of 24 matching stories (63 total in the last 3 days).",
+      "Showing 1–24 of 24 matching stories (63 total in the last 24h).",
     );
   });
 
@@ -201,7 +201,7 @@ describe("story analysis", () => {
     expect(texts(main, ".story-links a")).toEqual(["Read original article", "View discussion on Hacker News"]);
     expect(main.querySelector(".panel-score .panel-value")?.textContent).toBe("0.29 / 1.00");
     expect(main.querySelector(".panel-score .panel-note")?.textContent).toBe(
-      "Relative model score, not a probability. 30th highest of 63 stories in the last 3 days.",
+      "Relative model score, not a probability. 30th highest of 63 stories in the last 24h.",
     );
     expect(main.querySelector(".panel-verdict .panel-value")?.textContent).toBe("Not likely viral");
     expect(main.querySelector(".panel-verdict .panel-note")?.textContent).toBe(

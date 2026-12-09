@@ -49,7 +49,7 @@ async function readDetail(response: Response): Promise<string> {
 
 let storiesCache: Promise<StorySummary[]> | null = null;
 
-/** The last 3 days of scored stories, newest first; fetched once per page load. */
+/** The last 24 h of scored stories, newest first; fetched once per page load. */
 export function getStories(): Promise<StorySummary[]> {
   if (!storiesCache) {
     storiesCache = request<StorySummary[]>("/stories");
