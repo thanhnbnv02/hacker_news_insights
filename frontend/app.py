@@ -55,7 +55,7 @@ st.markdown(
             line-height: 1.5;
             margin: 0;
         ">
-            Assess a story’s viral potential: stories over 100 points, or whose points were checked at least 3 days after posting, are classified by their actual points. Other stories are classified by the model.
+            Assess a story’s viral potential: stories over 100 points are already viral; the model classifies the rest.
         </p>
     </div>
     """,
