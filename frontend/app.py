@@ -55,7 +55,7 @@ st.markdown(
             line-height: 1.5;
             margin: 0;
         ">
-            Assess a story’s viral potential in its first 3 days, before its points settle. Stories over 100 points are already viral; the model classifies the rest.
+            Assess a story’s viral potential: stories over 100 points are already viral; the model classifies the rest.
         </p>
     </div>
     """,
