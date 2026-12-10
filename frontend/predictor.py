@@ -33,22 +33,22 @@ def get_story(story_id):
 
 STATUS_PALETTE = {
     "Already viral": {
-        "bg": "#2E7D5B",
+        "bg": "#2F6CA8",
         "fg": "#FFFFFF",
-        "border": "#2E7D5B",
-        "accent": "#2E7D5B",
+        "border": "#2F6CA8",
+        "accent": "#2F6CA8",
     },
     "Likely viral": {
-        "bg": "rgba(184, 90, 54, 0.14)",
-        "fg": "#9A4322",
-        "border": "rgba(184, 90, 54, 0.45)",
-        "accent": "#B85A36",
+        "bg": "rgba(46, 125, 91, 0.14)",
+        "fg": "#22604A",
+        "border": "rgba(46, 125, 91, 0.45)",
+        "accent": "#2E7D5B",
     },
     "Not likely viral": {
-        "bg": "rgba(102, 132, 154, 0.15)",
-        "fg": "#425B6E",
-        "border": "rgba(102, 132, 154, 0.35)",
-        "accent": "#66849A",
+        "bg": "rgba(194, 74, 62, 0.12)",
+        "fg": "#9E3328",
+        "border": "rgba(194, 74, 62, 0.40)",
+        "accent": "#C24A3E",
     },
     "Not viral": {
         "bg": "rgba(105, 100, 91, 0.13)",
@@ -196,9 +196,6 @@ def render_story_analysis(story):
                     {score:.2f}<span style="font-size:0.9rem;
                     color:#69645B;"> / 1.00</span>
                 </div>
-                <div style="font-size:0.78rem;color:#69645B;">
-                    Relative model score, not a probability
-                </div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -261,12 +258,12 @@ def render_story_analysis(story):
         if contribution >= 0:
             bar_style = (
                 f"left:50%;width:{bar_width:.1f}%;"
-                "background:#B85A36;"
+                f"background:{STATUS_PALETTE['Likely viral']['accent']};"
             )
         else:
             bar_style = (
                 f"right:50%;width:{bar_width:.1f}%;"
-                "background:#66849A;"
+                f"background:{STATUS_PALETTE['Not likely viral']['accent']};"
             )
 
         rows.append(
@@ -380,7 +377,10 @@ def render_story_analysis(story):
                     "Direction:N",
                     scale=alt.Scale(
                         domain=["Higher score", "Lower score"],
-                        range=["#B85A36", "#66849A"],
+                        range=[
+                            STATUS_PALETTE["Likely viral"]["accent"],
+                            STATUS_PALETTE["Not likely viral"]["accent"],
+                        ],
                     ),
                     legend=alt.Legend(title=None),
                 ),
@@ -433,7 +433,7 @@ def render_story_analysis(story):
         st.caption(
             "Feature contributions are added to the baseline to produce "
             "the final model output. These values are expressed in "
-            "log-odds, not percentages."
+            "log-odds."
         )
 
 
@@ -574,18 +574,18 @@ def render_predictor():
         )
 
     st.html(
-        """
+        f"""
         <div style="
             background:#F7F4ED;
-            border-left:3px solid #2E7D5B;
+            border-left:3px solid {STATUS_PALETTE["Already viral"]["accent"]};
             padding:0.5rem 0.85rem;
             border-radius:0 6px 6px 0;
             font-size:0.84rem;
             color:#4F4B43;
             margin:0.15rem 0 0.45rem 0;
         ">
-            <strong style="color:#2E7D5B;">Already viral</strong> stories have already passed <strong>100 points</strong> on Hacker News.
-            <strong style="color:#B85A36;">Likely viral</strong> stories are still at or below 100 points, but the model predicts strong viral potential.
+            <strong style="color:{STATUS_PALETTE["Already viral"]["accent"]};">Already viral</strong> stories have already passed <strong>100 points</strong> on Hacker News.
+            <strong style="color:{STATUS_PALETTE["Likely viral"]["accent"]};">Likely viral</strong> stories are still at or below 100 points, but the model predicts strong viral potential.
         </div>
         """
     )

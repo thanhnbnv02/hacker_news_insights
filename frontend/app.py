@@ -11,7 +11,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from frontend.chatbot import ask
-from frontend.predictor import render_predictor
+from frontend.predictor import STATUS_PALETTE, render_predictor
 
 
 st.set_page_config(
@@ -91,7 +91,7 @@ with score_tab:
 
     with col_score:
         st.html(
-            """
+            f"""
             <div style="
                 background: #F7F4ED;
                 border: 1px solid #DCD5C9;
@@ -113,22 +113,33 @@ with score_tab:
                         <span>1.00 · Strong</span>
                     </div>
                     <div style="height: 12px; border-radius: 999px;
-                                background: linear-gradient(90deg, #66849A 0%, #B85A36 60%, #2E7D5B 100%);
+                                background: linear-gradient(90deg, {STATUS_PALETTE["Not likely viral"]["accent"]} 0%, {STATUS_PALETTE["Likely viral"]["accent"]} 100%);
                                 position: relative;">
                     </div>
                 </div>
 
                 <div style="color: #4F4B43; font-size: 0.88rem; line-height: 1.55;">
-                    Ranks viral signals from the headline, site, timing &amp; author.<br><br>
-                    <strong>Not a % chance:</strong> 0.60 &ne; 60%.
+                    Ranks viral signals from the headline, site, timing &amp; author.
                 </div>
             </div>
             """
         )
 
     with col_status:
+        status_rows = "".join(
+            f"""
+            <div style="display: flex; align-items: center; gap: 0.55rem;">
+                <span style="display:inline-block;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;background:{STATUS_PALETTE[label]["bg"]};color:{STATUS_PALETTE[label]["fg"]};border:1px solid {STATUS_PALETTE[label]["border"]};white-space:nowrap;">{label}</span>
+                <span style="font-size:0.86rem;color:#4F4B43;">{meaning}</span>
+            </div>"""
+            for label, meaning in [
+                ("Already viral", "Over 100 points on HN"),
+                ("Likely viral", "Predicted to take off"),
+                ("Not likely viral", "Predicted to stay &le; 100"),
+            ]
+        )
         st.html(
-            """
+            f"""
             <div style="
                 background: #F7F4ED;
                 border: 1px solid #DCD5C9;
@@ -141,24 +152,8 @@ with score_tab:
                             font-weight: 700; margin-bottom: 0.75rem;">
                     🏷️ Status labels
                 </div>
-
                 <div style="display: flex; flex-direction: column; gap: 0.55rem;">
-                    <div style="display: flex; align-items: center; gap: 0.55rem;">
-                        <span style="display:inline-block;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;background:#2E7D5B;color:#FFFFFF;white-space:nowrap;">Already viral</span>
-                        <span style="font-size:0.86rem;color:#4F4B43;">Over 100 points on HN</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 0.55rem;">
-                        <span style="display:inline-block;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;background:rgba(184,90,54,0.14);color:#9A4322;border:1px solid rgba(184,90,54,0.45);white-space:nowrap;">Likely viral</span>
-                        <span style="font-size:0.86rem;color:#4F4B43;">Predicted to take off</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 0.55rem;">
-                        <span style="display:inline-block;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;background:rgba(102,132,154,0.15);color:#425B6E;border:1px solid rgba(102,132,154,0.35);white-space:nowrap;">Not likely viral</span>
-                        <span style="font-size:0.86rem;color:#4F4B43;">Predicted to stay &le; 100</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 0.55rem;">
-                        <span style="display:inline-block;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;background:rgba(105,100,91,0.13);color:#524E47;border:1px solid rgba(105,100,91,0.30);white-space:nowrap;">Not viral</span>
-                        <span style="font-size:0.86rem;color:#4F4B43;">Points checked 3+ days after posting, &le; 100 pts</span>
-                    </div>
+                    {status_rows}
                 </div>
             </div>
             """
