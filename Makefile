@@ -5,7 +5,8 @@
 IMAGE_NAME ?= hn-insights
 KIND ?= lightgbm_extended
 
-.PHONY: test score-new train card run-api build-docker-local docker-run run-demo frontend-requirements
+.PHONY: test score-new train card run-api run-web test-web build-web-local docker-run-web check-web \
+	build-docker-local docker-run run-demo frontend-requirements
 
 # Export the Streamlit frontend dependencies for Streamlit Community Cloud.
 frontend-requirements:
@@ -29,6 +30,29 @@ card:
 run-api:
 	uv run uvicorn api.fast:app --reload
 
+# The web front-end (web/), proxying /api to run-api on :8000.
+run-web:
+	cd web && npm install && npm run dev
+
+test-web:
+	cd web && npm install && npm test
+
+# ---- Web front-end image: nginx serving web/ and forwarding a read-only set of /api calls ----
+WEB_IMAGE_NAME ?= hn-web
+WEB_SERVICE ?= hn-web
+# Where docker-run-web forwards /api: the local API (make run-api) by default, or the cloud URL.
+WEB_API_URL ?= http://host.docker.internal:8000
+
+build-web-local:
+	docker build -t "$(WEB_IMAGE_NAME)" web/
+
+docker-run-web:
+	docker run --rm -p 127.0.0.1:8081:8080 -e API_URL=$(WEB_API_URL) "$(WEB_IMAGE_NAME)"
+
+# Checks a running hn-web: make check-web WEB_URL=http://localhost:8081, plus ASK=--ask for one real /ask.
+check-web:
+	sh web/nginx/proxy_test.sh $(WEB_URL) $(ASK)
+
 build-docker-local:
 	docker build -t "$(IMAGE_NAME)" .
 
@@ -43,6 +67,7 @@ run-demo:
 
 # ---- Cloud (Phase 2) ----
 GAR_IMAGE_NAME = $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/$(DOCKER_REPO_NAME)/$(IMAGE_NAME)
+GAR_WEB_IMAGE = $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/$(DOCKER_REPO_NAME)/$(WEB_IMAGE_NAME)
 SERVING_GCS_URI = gs://$(BUCKET_NAME)/serving
 # One local job run peaked at 1.35 GB RSS (2026-12-04); about 3x headroom.
 JOB_MEMORY ?= 4Gi
@@ -114,3 +139,22 @@ schedule-job:
 		--uri https://run.googleapis.com/v2/projects/$(GCP_PROJECT)/locations/$(GCP_REGION)/jobs/$(CLOUD_RUN_JOB):run \
 		--oauth-service-account-email \
 		"$$(gcloud projects describe $(GCP_PROJECT) --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
+
+# ---- Web front-end on Cloud Run: its own image and service; never redeploys the API ----
+.PHONY: build-web-cloud push-web deploy-web
+
+build-web-cloud:
+	docker build --platform linux/amd64 -t $(GAR_WEB_IMAGE):prod web/
+
+push-web:
+	docker push $(GAR_WEB_IMAGE):prod
+
+# Looks up the API's URL (a read-only describe of $(CLOUD_RUN_SERVICE)), then deploys only $(WEB_SERVICE).
+deploy-web:
+	@api_url=$$(gcloud run services describe $(CLOUD_RUN_SERVICE) --region $(GCP_REGION) --format='value(status.url)'); \
+	test -n "$$api_url" || { echo "could not read the URL of $(CLOUD_RUN_SERVICE)"; exit 1; }; \
+	echo "deploying $(WEB_SERVICE), forwarding /api to $$api_url"; \
+	gcloud run deploy $(WEB_SERVICE) --image $(GAR_WEB_IMAGE):prod \
+		--region $(GCP_REGION) --allow-unauthenticated \
+		--memory 256Mi --cpu 1 --max-instances 3 \
+		--set-env-vars API_URL=$$api_url

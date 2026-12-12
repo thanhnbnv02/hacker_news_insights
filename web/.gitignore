@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Tests stay on the local machine, as tests/ does at the repo root.
+*.test.ts
+src/__fixtures__/
+nginx/proxy_test.sh
