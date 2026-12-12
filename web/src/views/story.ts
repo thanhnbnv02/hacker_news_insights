@@ -74,12 +74,9 @@ export async function storyView(main: HTMLElement, id: string, { signal, now, se
           { class: "panel panel-score", "aria-label": "Virality score" },
           h("p", { class: "panel-label" }, "Virality score"),
           h("p", { class: "panel-value" }, story.probability.toFixed(2), h("span", { class: "panel-unit" }, " / 1.00")),
-          h(
-            "p",
-            { class: "panel-note" },
-            "Relative model score, not a probability.",
-            rank !== null && stories ? ` ${ordinal(rank)} highest of ${stories.length.toLocaleString("en-US")} stories in the last 24h.` : "",
-          ),
+          rank !== null && stories
+            ? h("p", { class: "panel-note" }, `${ordinal(rank)} highest of ${stories.length.toLocaleString("en-US")} stories in the last 24h.`)
+            : null,
         ),
         h(
           "section",
@@ -131,7 +128,7 @@ export async function storyView(main: HTMLElement, id: string, { signal, now, se
         h(
           "p",
           { class: "caption" },
-          "Feature contributions are added to the baseline to produce the final model output. These values are expressed in log-odds, not percentages. ",
+          "Feature contributions are added to the baseline to produce the final model output. These values are expressed in log-odds. ",
           "The virality score is the final output passed through a logistic function, so it always falls between 0 and 1.",
         ),
       ),

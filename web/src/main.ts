@@ -52,7 +52,7 @@ export function mountApp(root: HTMLElement): void {
         "p",
         {},
         h("strong", {}, "Viral = more than 100 points"),
-        " on Hacker News. The virality score ranks stories; it is not a % chance.",
+        " on Hacker News. The virality score ranks stories.",
       ),
       h(
         "p",

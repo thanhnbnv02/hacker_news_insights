@@ -15,12 +15,14 @@ export const STATUS_LABEL: Record<Status, string> = {
   "not-viral": "Not viral",
 };
 
+/** The labels the "How it works" page explains; "Not viral" only shows on settled stories. */
+export const MODEL_STATUSES = ["already", "likely", "not-likely"] as const satisfies readonly Status[];
+
 /** One line per label, as on the "How it works" page. */
-export const STATUS_MEANING: Record<Status, string> = {
+export const STATUS_MEANING: Record<(typeof MODEL_STATUSES)[number], string> = {
   already: "Over 100 points on HN",
   likely: "Predicted to take off",
   "not-likely": "Predicted to stay ≤ 100",
-  "not-viral": "Points checked 3+ days after posting, ≤ 100 pts",
 };
 
 export function statusOf(story: Pick<StorySummary, "viral" | "viral_source">): Status {

@@ -23,7 +23,7 @@ export function scoreBar(probability: number, status: Status): HTMLElement {
   const score = probability.toFixed(2);
   return h(
     "span",
-    { class: `scorebar scorebar-${status}`, title: `Model score ${score} out of 1.00. It ranks stories; it is not a % chance.` },
+    { class: `scorebar scorebar-${status}`, title: `Model score ${score} out of 1.00.` },
     h("span", { class: "scorebar-track", "aria-hidden": "true" }, h("span", { style: `width:${(probability * 100).toFixed(1)}%` })),
     h("span", { class: "scorebar-num" }, score),
   );

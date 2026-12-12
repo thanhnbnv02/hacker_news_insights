@@ -3,7 +3,9 @@ import askFixture from "./__fixtures__/ask.json";
 import storiesFixture from "./__fixtures__/stories.json";
 import storyFixture from "./__fixtures__/story.json";
 import * as api from "./api";
+import { scoreBar } from "./components";
 import * as router from "./router";
+import css from "./style.css?raw";
 import { STATUS_LABEL, statusOf, verdictNote } from "./status";
 import type { AskResponse, StoryDetail, StorySummary } from "./types";
 import { SUGGESTED_QUESTIONS, askHref, askView, postedLabel, resetAskState } from "./views/ask";
@@ -201,7 +203,7 @@ describe("story analysis", () => {
     expect(texts(main, ".story-links a")).toEqual(["Read original article", "View discussion on Hacker News"]);
     expect(main.querySelector(".panel-score .panel-value")?.textContent).toBe("0.29 / 1.00");
     expect(main.querySelector(".panel-score .panel-note")?.textContent).toBe(
-      "Relative model score, not a probability. 30th highest of 63 stories in the last 24h.",
+      "30th highest of 63 stories in the last 24h.",
     );
     expect(main.querySelector(".panel-verdict .panel-value")?.textContent).toBe("Not likely viral");
     expect(main.querySelector(".panel-verdict .panel-note")?.textContent).toBe(
@@ -235,7 +237,8 @@ describe("story analysis", () => {
   it("still renders when the list fails, without the rank", async () => {
     vi.spyOn(api, "getStories").mockRejectedValue(new Error("down"));
     await storyView(main, story.id, context());
-    expect(main.querySelector(".panel-score .panel-note")?.textContent).toBe("Relative model score, not a probability.");
+    expect(main.querySelector(".panel-score .panel-value")?.textContent).toBe("0.29 / 1.00");
+    expect(main.querySelector(".panel-score .panel-note")).toBeNull();
   });
 
   it("says so when the story can't be loaded", async () => {
@@ -262,18 +265,59 @@ describe("how it works", () => {
       "Viral = more than 100 points on Hacker News. Our model scores new stories before the votes roll in.",
     );
     expect(texts(main, ".how-card h2")).toEqual(["The score (0.00 – 1.00)", "Status labels", "Explore & Ask HN"]);
-    expect(texts(main, ".how-score p")).toEqual(["Ranks viral signals from the headline, site, timing & author.", "Not a % chance: 0.60 ≠ 60%."]);
-    expect(texts(main, ".status-list dt")).toEqual(["Already viral", "Likely viral", "Not likely viral", "Not viral"]);
-    expect(texts(main, ".status-list dd")).toEqual([
-      "Over 100 points on HN",
-      "Predicted to take off",
-      "Predicted to stay ≤ 100",
-      "Points checked 3+ days after posting, ≤ 100 pts",
-    ]);
+    expect(texts(main, ".how-score p")).toEqual(["Ranks viral signals from the headline, site, timing & author."]);
+    expect(texts(main, ".status-list dt")).toEqual(["Already viral", "Likely viral", "Not likely viral"]);
+    expect(texts(main, ".status-list dd")).toEqual(["Over 100 points on HN", "Predicted to take off", "Predicted to stay ≤ 100"]);
     expect(texts(main, ".how-steps li")).toEqual([
       "Click any story in Predict to see what pushed its score up or down.",
       "Ask HN chats with stories over 100 points from the last 14 days.",
     ]);
+  });
+});
+
+describe("score wording, as in the Streamlit frontend", () => {
+  const PROBABILITY_WORDING = /% chance|not a probability|not percentages/i;
+
+  it("never says what the score is not", async () => {
+    await predictView(main, context());
+    expect(main.textContent).not.toMatch(PROBABILITY_WORDING);
+    expect(main.innerHTML).not.toMatch(PROBABILITY_WORDING);
+    await storyView(main, story.id, context());
+    expect(main.textContent).toContain("These values are expressed in log-odds. The virality score");
+    expect(main.innerHTML).not.toMatch(PROBABILITY_WORDING);
+    howView(main, context());
+    expect(main.innerHTML).not.toMatch(PROBABILITY_WORDING);
+  });
+
+  it("titles the score bar with the score alone", () => {
+    expect(scoreBar(0.62, "likely").title).toBe("Model score 0.62 out of 1.00.");
+  });
+});
+
+describe("status colours, from the Streamlit frontend's STATUS_PALETTE", () => {
+  const token = (name: string) => css.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim();
+
+  it("draws Already viral blue, Likely viral green and Not likely viral red", () => {
+    expect(token("already")).toBe("#2f6ca8");
+    expect([token("likely-bar"), token("likely-ink"), token("likely-bg"), token("likely-line")]).toEqual([
+      "#2e7d5b", "#22604a", "rgba(46, 125, 91, 0.14)", "rgba(46, 125, 91, 0.45)",
+    ]);
+    expect([token("notlikely-bar"), token("notlikely-ink"), token("notlikely-bg"), token("notlikely-line")]).toEqual([
+      "#c24a3e", "#9e3328", "rgba(194, 74, 62, 0.12)", "rgba(194, 74, 62, 0.4)",
+    ]);
+  });
+
+  it("draws SHAP bars and the score scale from the same green and red", () => {
+    expect(token("toward")).toBe("var(--likely-bar)");
+    expect(token("away")).toBe("var(--notlikely-bar)");
+    expect(css).toContain(".scale-fill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--notlikely-bar), var(--likely-bar)); }");
+  });
+
+  it("colours every Likely viral mark green, not the orange brand accent", () => {
+    for (const selector of [".scorebar-likely .scorebar-track > span", ".summary-likely", ".panel-verdict.panel-likely"]) {
+      const rule = css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`))?.[1];
+      expect(rule, selector).toContain("var(--likely-bar)");
+    }
   });
 });
 

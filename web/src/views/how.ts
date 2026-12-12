@@ -1,6 +1,6 @@
 import { eyebrow, icon, statusBadge } from "../components";
 import { h } from "../dom";
-import { STATUSES, STATUS_MEANING } from "../status";
+import { MODEL_STATUSES, STATUS_MEANING } from "../status";
 import type { ViewContext } from "./context";
 
 /** The "How it works" page, with the same three cards as the Streamlit frontend. */
@@ -34,7 +34,6 @@ export function howView(main: HTMLElement, { setTitle }: ViewContext): void {
           h("div", { class: "scale-ticks", "aria-hidden": "true" }, h("span", {}), h("span", {}), h("span", {}), h("span", {}), h("span", {})),
         ),
         h("p", {}, "Ranks viral signals from the headline, site, timing & author."),
-        h("p", {}, h("strong", {}, "Not a % chance:"), " 0.60 ≠ 60%."),
       ),
       h(
         "section",
@@ -43,7 +42,7 @@ export function howView(main: HTMLElement, { setTitle }: ViewContext): void {
         h(
           "dl",
           { class: "status-list" },
-          ...STATUSES.flatMap((status) => [h("dt", {}, statusBadge(status)), h("dd", {}, STATUS_MEANING[status])]),
+          ...MODEL_STATUSES.flatMap((status) => [h("dt", {}, statusBadge(status)), h("dd", {}, STATUS_MEANING[status])]),
         ),
       ),
       h(

@@ -1,8 +1,9 @@
 # Web front-end
 
-HN Insights: a small TypeScript app over the API in `api/fast.py`. It is the backup UI
-next to the Streamlit frontend (`frontend/`), with the same pages and wording, in our
-orange-and-paper colours.
+HN Insights: a small TypeScript app over the API in `api/fast.py`. It is the front end;
+the Streamlit app in `frontend/` is no longer used. The pages, wording and status colours
+(Already viral blue, Likely viral green, Not likely viral red) follow the last Streamlit
+version.
 
 | Page | URL | Endpoint |
 |---|---|---|

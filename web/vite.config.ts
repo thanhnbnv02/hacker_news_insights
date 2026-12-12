@@ -13,5 +13,6 @@ const apiProxy = {
 export default defineConfig({
   server: { proxy: apiProxy },
   preview: { proxy: apiProxy },
-  test: { environment: "happy-dom" },
+  // style.css is kept (not blanked) so a test can check the status palette.
+  test: { environment: "happy-dom", css: { include: /style\.css/ } },
 });

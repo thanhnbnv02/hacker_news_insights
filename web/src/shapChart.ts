@@ -3,7 +3,7 @@ import { signed } from "./format";
 import type { ShapRow } from "./shap";
 
 /**
- * Diverging bars around a zero axis: right/orange pushes toward viral, left/blue away.
+ * Diverging bars around a zero axis: right/green raises the score, left/red lowers it.
  * A table underneath, so each input's name and exact value are text, not color alone.
  */
 export function shapChart(rows: ShapRow[]): HTMLTableElement {
