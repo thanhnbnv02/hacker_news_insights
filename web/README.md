@@ -31,6 +31,10 @@ cd web && npm test        # vitest, against real API responses in src/__fixtures
 cd web && npm run build   # type-check and bundle into dist/
 ```
 
+The test files, their fixtures and `nginx/proxy_test.sh` are kept out of git (see
+`.gitignore`), like `tests/` at the repo root, so run them and build the image from a
+checkout that has them.
+
 Each `/ask` call spends OpenRouter credit, so the Ask page sends a question only when
 it is asked, and at most once per visit.
 
