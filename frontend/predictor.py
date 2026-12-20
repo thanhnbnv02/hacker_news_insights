@@ -10,6 +10,7 @@ import streamlit as st
 from frontend.config import API_TIMEOUT_SECONDS, API_URL
 
 PAGE_SIZE = 20
+STALE_AFTER = pd.Timedelta(hours=48)  # the job runs daily; room for one missed run
 
 
 @st.cache_data(ttl=300)
@@ -478,6 +479,10 @@ def render_predictor():
     if stories.empty:
         st.info("No stories are currently available.")
         return
+
+    newest = pd.to_datetime(stories["created_at_i"].max(), unit="s", utc=True)
+    if pd.Timestamp.now(tz="UTC") - newest > STALE_AFTER:
+        st.caption(f"Data as of {newest:%d %b %Y, %H:%M} UTC.")
 
     already_viral_count = int(
         ((stories["viral_source"] == "points") & stories["viral"]).sum()

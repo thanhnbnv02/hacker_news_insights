@@ -1,7 +1,7 @@
 import { ApiError, MAX_QUESTION_LENGTH, askQuestion, describeError } from "../api";
 import { eyebrow, hnThreadLink, icon, message, siteOf, statusBadge, storyHref } from "../components";
 import { h } from "../dom";
-import { plural } from "../format";
+import { dateOnly, plural } from "../format";
 import { renderMarkdown } from "../markdown";
 import { navigate } from "../router";
 import { statusOf } from "../status";
@@ -189,11 +189,12 @@ export function postedLabel(seconds: number): string {
 }
 
 function answerNodes({ response, seconds }: Answered): Node[] {
-  const { answer, sources } = response;
+  const { answer, sources, recorded_at } = response;
+  const label = recorded_at ? `Recorded on ${dateOnly(new Date(recorded_at))}` : `Answered in ${seconds.toFixed(1)} seconds`;
   const nodes: Node[] = [
     h("h2", { class: "answer-head" }, "Answer"),
     h("div", { class: "answer" }, renderMarkdown(answer)),
-    h("p", { class: "caption" }, `Answered in ${seconds.toFixed(1)} seconds from ${plural(sources.length, "story", "stories")}.`),
+    h("p", { class: "caption" }, `${label} from ${plural(sources.length, "story", "stories")}.`),
   ];
   if (sources.length === 0) return nodes;
 

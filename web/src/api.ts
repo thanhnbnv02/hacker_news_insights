@@ -85,7 +85,8 @@ export function describeError(error: unknown): string {
     case 502:
       return "The answering service failed. Try again in a moment.";
     case 503:
-      return `No data yet: ${error.message}.`;
+      // The API says what is missing: the job's files or the OpenRouter key.
+      return `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}.`;
     default:
       return `The API answered ${error.status} (${error.message}).`;
   }

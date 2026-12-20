@@ -4,6 +4,9 @@ import pandas as pd
 
 from hacker_news_insights.extended_features.history import HIT_THRESHOLD, SETTLE_LAG
 
+LIST_WINDOW = pd.Timedelta(hours=24)
+"""How far before the newest scored story ``/stories`` goes back."""
+
 
 def label_viral(stories: pd.DataFrame, threshold: float) -> pd.DataFrame:
     """Add ``viral`` and ``viral_source`` using the viral rule.

@@ -36,6 +36,31 @@ export function utcStamp(seconds: number): string {
   return `${parts.weekday} ${parts.day} ${parts.month} ${parts.hour}:${parts.minute} UTC`;
 }
 
+const STALE_AFTER_SECONDS = 48 * 3600; // the job runs daily; this leaves room for one missed run
+
+/**
+ * The newest story's time (Unix seconds) when the data is more than 48 h old, else null.
+ * Old data is shown as of that time, so "last 24h" and "3 hours ago" still make sense.
+ */
+export function staleSince(stories: readonly { created_at_i: number }[], nowMs: number): number | null {
+  if (stories.length === 0) return null;
+  const newest = stories.reduce((latest, story) => Math.max(latest, story.created_at_i), 0);
+  return nowMs / 1000 - newest > STALE_AFTER_SECONDS ? newest : null;
+}
+
+const DATE = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+
+/** "20 Dec 2026". */
+export function dateOnly(time: Date): string {
+  return DATE.format(time);
+}
+
+/** "20 Dec 2026, 05:50 UTC". */
+export function dateStamp(seconds: number): string {
+  const time = new Date(seconds * 1000);
+  return `${dateOnly(time)}, ${time.toISOString().slice(11, 16)} UTC`;
+}
+
 export function plural(count: number, noun: string, nouns = `${noun}s`): string {
   return `${count} ${count === 1 ? noun : nouns}`;
 }

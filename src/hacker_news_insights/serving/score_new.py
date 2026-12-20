@@ -308,7 +308,13 @@ def main() -> None:
         store.SERVING_URI,
     )
     # After both writes, so an OpenRouter failure never loses the scoring output.
-    update_embeddings(make_client(), stories, now)
+    client = make_client()
+    if client is None:
+        logger.warning(
+            "OPENROUTER_API_KEY is not set: no new embeddings, so /ask won't see new stories"
+        )
+        return
+    update_embeddings(client, stories, now)
 
 
 if __name__ == "__main__":

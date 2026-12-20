@@ -218,7 +218,12 @@ def show_answer(question: str) -> None:
     st.markdown(body["answer"])
 
     sources = body.get("sources", [])
-    st.caption(f"Answered in {elapsed:.1f} seconds from {len(sources)} stories.")
+    recorded_at = body.get("recorded_at")
+    if recorded_at:
+        label = f"Recorded on {pd.Timestamp(recorded_at):%d %b %Y}"
+    else:
+        label = f"Answered in {elapsed:.1f} seconds"
+    st.caption(f"{label} from {len(sources)} stories.")
 
     if not sources:
         return

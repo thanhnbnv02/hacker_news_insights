@@ -1,7 +1,7 @@
 import { describeError, getStories } from "../api";
-import { eyebrow, icon, loading, message, scoreBar, siteOf, statusBadge, storyHref } from "../components";
+import { dataDate, eyebrow, icon, loading, message, scoreBar, siteOf, statusBadge, storyHref } from "../components";
 import { h } from "../dom";
-import { timeAgo, utcStamp } from "../format";
+import { staleSince, timeAgo, utcStamp } from "../format";
 import { STATUS_LABEL, isStatus, statusOf, type Status } from "../status";
 import type { StorySummary } from "../types";
 import type { ViewContext } from "./context";
@@ -141,6 +141,9 @@ export async function predictView(main: HTMLElement, { query, signal, now }: Vie
     return;
   }
 
+  const newest = staleSince(stories, now);
+  const asOf = dataDate(newest);
+  const shownNow = newest === null ? now : newest * 1000;
   let state = readState(query);
   const counts = countByStatus(stories);
   lastListUrl = writeState(state);
@@ -195,7 +198,7 @@ export async function predictView(main: HTMLElement, { query, signal, now }: Vie
       summaryCard("likely", "Likely viral", counts.likely, state.status === "likely", () => setStatus("likely")),
       summaryCard("not-likely", "Not likely viral", counts["not-likely"], state.status === "not-likely", () => setStatus("not-likely")),
     );
-    results.replaceChildren(...table(stories, state, now, (sort) => {
+    results.replaceChildren(...table(stories, state, shownNow, (sort) => {
       const dir = state.sort === sort ? (state.dir === "asc" ? "desc" : "asc") : defaultDir(sort);
       update({ sort, dir });
     }, (page) => {
@@ -207,6 +210,7 @@ export async function predictView(main: HTMLElement, { query, signal, now }: Vie
 
   main.replaceChildren(
     hero(),
+    ...(asOf ? [asOf] : []),
     cards,
     h(
       "div",

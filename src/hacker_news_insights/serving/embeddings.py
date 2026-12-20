@@ -58,13 +58,12 @@ EMBEDDING_DTYPES = {
 logger = logging.getLogger(__name__)
 
 
-def make_client() -> OpenAI:
-    """Return an OpenAI SDK client for OpenRouter, keyed by ``OPENROUTER_API_KEY``."""
-    return OpenAI(
-        base_url=OPENROUTER_BASE,
-        api_key=os.environ["OPENROUTER_API_KEY"],
-        max_retries=6,
-    )
+def make_client() -> OpenAI | None:
+    """Return an OpenAI SDK client for OpenRouter, or ``None`` if ``OPENROUTER_API_KEY`` is unset or empty."""
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        return None
+    return OpenAI(base_url=OPENROUTER_BASE, api_key=api_key, max_retries=6)
 
 
 def empty_embeddings() -> pd.DataFrame:

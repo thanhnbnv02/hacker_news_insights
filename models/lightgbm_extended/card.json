@@ -1,0 +1,25 @@
+{
+  "kind": "lightgbm_extended",
+  "model_version": "lightgbm_extended@adce8b3b",
+  "p0": 0.045195131411262766,
+  "threshold": 0.3490302998662829,
+  "base_value": -2.0870701336282034,
+  "flagged_per_day_target": 80,
+  "splits": {
+    "val_start": "2026-07-01",
+    "test_start": "2026-09-01"
+  },
+  "val": {
+    "viral_top_80/day": 13.5,
+    "precision@80/day": 0.16875,
+    "lift@80/day": 3.831145693846884,
+    "daily_spearman": 0.226083553305175,
+    "pr_auc": 0.15936039016103593,
+    "roc_auc": 0.7801658489340078
+  },
+  "test_at_threshold": {
+    "flagged_per_day": 83.76136363636364,
+    "precision": 0.16144349477682812
+  },
+  "params": null
+}

@@ -1,7 +1,7 @@
 import { describeError, getStories, getStory } from "../api";
-import { EXTERNAL, eyebrow, hnThreadLink, icon, loading, message, siteOf, statusBadge } from "../components";
+import { EXTERNAL, dataDate, eyebrow, hnThreadLink, icon, loading, message, siteOf, statusBadge } from "../components";
 import { h } from "../dom";
-import { signed, timeAgo, utcStamp } from "../format";
+import { signed, staleSince, timeAgo, utcStamp } from "../format";
 import { finalLogOdds, sortedContributions, topContributions } from "../shap";
 import { shapChart } from "../shapChart";
 import { STATUS_LABEL, statusOf, verdictNote } from "../status";
@@ -42,6 +42,8 @@ export async function storyView(main: HTMLElement, id: string, { signal, now, se
   if (signal.aborted) return;
   setTitle(story.title ?? "Story analysis");
 
+  const newest = staleSince(stories ?? [], now);
+  const shownNow = newest === null ? now : newest * 1000;
   const status = statusOf(story);
   const rank = stories ? scoreRank(stories, story.id) : null;
   const shap = story.prediction.shap;
@@ -65,6 +67,7 @@ export async function storyView(main: HTMLElement, id: string, { signal, now, se
           story.url ? h("a", { href: story.url, ...EXTERNAL, class: "external" }, "Read original article", icon("external")) : null,
           hnThreadLink(story.id, "View discussion on Hacker News"),
         ),
+        dataDate(newest),
       ),
       h(
         "div",
@@ -107,7 +110,7 @@ export async function storyView(main: HTMLElement, id: string, { signal, now, se
           "p",
           { class: "caption" },
           "The number of points recorded when this story was collected for our dataset. Its score on Hacker News may have changed since then. ",
-          `Posted ${timeAgo(story.created_at_i, now)} (${utcStamp(story.created_at_i)}).`,
+          `Posted ${timeAgo(story.created_at_i, shownNow)} (${utcStamp(story.created_at_i)}).`,
         ),
       ),
       h(
