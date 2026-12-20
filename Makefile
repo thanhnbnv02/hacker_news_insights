@@ -5,12 +5,30 @@
 IMAGE_NAME ?= hn-insights
 KIND ?= lightgbm_extended
 
-.PHONY: test score-new train card run-api run-web test-web build-web-local docker-run-web check-web \
+SAMPLE_URI = sample_data/serving
+
+.PHONY: test run-local run-streamlit snapshot record-answers score-new train card run-api run-web test-web build-web-local docker-run-web check-web \
 	build-docker-local docker-run run-demo frontend-requirements
 
 # Export the Streamlit frontend dependencies for Streamlit Community Cloud.
 frontend-requirements:
 	uv export --only-group frontend --no-hashes --no-emit-project -o frontend/requirements.txt
+
+# The web app (http://localhost:5173) over the sample data in git. No cloud account or key needed.
+# Ctrl-C stops both the API and the web app.
+run-local:
+	@if curl -s -o /dev/null http://localhost:8000; then \
+		echo "Port 8000 is already in use: stop what runs there first."; exit 1; fi
+	cd web && npm install
+	@SERVING_URI=$(SAMPLE_URI) uv run --no-dev uvicorn api.fast:app --port 8000 & api=$$!; \
+	trap 'kill $$api 2>/dev/null' EXIT; trap 'exit 130' INT TERM; \
+	until curl -s -o /dev/null http://localhost:8000; do \
+		kill -0 $$api 2>/dev/null || { echo "The API did not start."; exit 1; }; sleep 0.5; done; \
+	cd web && npm run dev
+
+# The older Streamlit app, over an API on :8000 (run-local or run-api). Set HN_API_URL for another one.
+run-streamlit:
+	uv run --no-dev --group frontend streamlit run frontend/app.py
 
 test:
 	uv run pytest -q
@@ -18,6 +36,14 @@ test:
 # Daily job: fetch new stories, refresh unsettled points, score, store in raw_data/serving/.
 score-new:
 	uv run python -m hacker_news_insights.serving.score_new
+
+# Cut the files from download-serving-data down to the sample in git (sample_data/serving/).
+snapshot:
+	uv run python -m hacker_news_insights.serving.snapshot
+
+# Record answers to the suggested questions over the sample. Paid: one OpenRouter call per question.
+record-answers:
+	SERVING_URI=$(SAMPLE_URI) uv run python -m api.record_answers
 
 # Retrain a model kind from code and write its card (models/$(KIND)/).
 train:
@@ -75,7 +101,7 @@ JOB_MEMORY ?= 4Gi
 API_MAX_INSTANCES ?= 2
 ADC_FILE = $(HOME)/.config/gcloud/application_default_credentials.json
 
-.PHONY: create-repo create-bucket create-secret upload-serving-data docker-run-gcs \
+.PHONY: create-repo create-bucket create-secret upload-serving-data download-serving-data docker-run-gcs \
 	build-docker-cloud push-docker deploy-api deploy-job run-job schedule-job
 
 create-repo:
@@ -97,6 +123,13 @@ create-secret:
 upload-serving-data:
 	gcloud storage cp raw_data/serving/stories.parquet raw_data/serving/predictions.parquet \
 		$(SERVING_GCS_URI)/
+
+# Copy the job's files out of the bucket, e.g. before shutting the cloud project down.
+# Goes to its own folder, so the local job's files in raw_data/serving/ are kept.
+download-serving-data:
+	mkdir -p raw_data/serving_cloud
+	gcloud storage cp $(SERVING_GCS_URI)/stories.parquet $(SERVING_GCS_URI)/predictions.parquet \
+		$(SERVING_GCS_URI)/embeddings.parquet raw_data/serving_cloud/
 
 # The local image reading the bucket, with your ADC credentials mounted read-only.
 docker-run-gcs:

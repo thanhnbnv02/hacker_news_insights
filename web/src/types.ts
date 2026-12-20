@@ -33,4 +33,6 @@ export interface AskResponse {
   answer: string;
   /** Most similar first. */
   sources: StorySummary[];
+  /** When a saved answer was recorded (ISO 8601); null if it was generated for this request. */
+  recorded_at?: string | null;
 }

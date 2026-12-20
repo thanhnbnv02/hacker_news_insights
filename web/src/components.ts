@@ -1,5 +1,5 @@
 import { h } from "./dom";
-import { domainOf, hnItemUrl } from "./format";
+import { dateStamp, domainOf, hnItemUrl } from "./format";
 import { STATUS_LABEL, type Status } from "./status";
 import type { StorySummary } from "./types";
 
@@ -52,6 +52,11 @@ export function loading(text: string, signal: AbortSignal): HTMLElement {
   }, 4000);
   signal.addEventListener("abort", () => clearTimeout(timer));
   return element;
+}
+
+/** Says how old the data is when `staleSince` finds it old; nothing otherwise. */
+export function dataDate(newest: number | null): HTMLElement | null {
+  return newest === null ? null : h("p", { class: "caption data-date" }, `Data as of ${dateStamp(newest)}. Ages are counted from then.`);
 }
 
 /** Small caps label above a heading, as in the Streamlit frontend ("HN INSIGHTS"). */

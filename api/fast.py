@@ -9,6 +9,7 @@ Run: ``uv run uvicorn api.fast:app --reload``
 """
 
 import json
+from datetime import datetime
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -38,14 +39,16 @@ from hacker_news_insights.serving.embeddings import (
 from hacker_news_insights.serving.model_card import MODELS_DIR, read_served_card
 from hacker_news_insights.serving.score_new import PREDICTIONS_FILE, STORIES_FILE
 from hacker_news_insights.serving.scoring import CURRENT_MODEL
-from hacker_news_insights.serving.viral import label_viral
+from hacker_news_insights.serving.viral import LIST_WINDOW, label_viral
 
 # Refuses a stale card (picked for another FLAGGED_PER_DAY), so a bad image fails to start.
 _CARD = read_served_card(MODELS_DIR / CURRENT_MODEL)
 # These come from the served model's card, written by code (model_card.py), never typed in.
 THRESHOLD: float = _CARD["threshold"]
 BASE_VALUE: float = _CARD["base_value"]
-LIST_WINDOW = pd.Timedelta(hours=24)
+ANSWERS_FILE = "answers.parquet"
+"""Answers recorded by ``api/record_answers.py``, served when there is no OpenRouter key."""
+DEFAULT_K = 25
 
 VIRAL_RULE = (
     f"A story is viral if it has more than {HIT_THRESHOLD} points, whatever its age. "
@@ -95,7 +98,9 @@ class AskRequest(BaseModel):
     """A question about the recent viral stories (more than ``HIT_THRESHOLD`` points)."""
 
     question: str = Field(min_length=1, max_length=500)
-    k: int = Field(25, ge=1, le=50, description="How many stories to answer from.")
+    k: int = Field(
+        DEFAULT_K, ge=1, le=50, description="How many stories to answer from."
+    )
 
 
 class AskResponse(BaseModel):
@@ -103,6 +108,10 @@ class AskResponse(BaseModel):
 
     answer: str
     sources: list[StorySummary]
+    recorded_at: datetime | None = Field(
+        None,
+        description="When the answer was recorded, or null if it was generated for this request.",
+    )
 
 
 class StoryDetail(StorySummary):
@@ -153,7 +162,8 @@ def get_embeddings() -> pd.DataFrame:
     """Return the stored story embeddings."""
     if not store.exists(EMBEDDINGS_FILE):
         raise HTTPException(
-            503, "no embeddings yet: run the daily job (make score-new)"
+            503,
+            "no embeddings yet: set OPENROUTER_API_KEY and run the daily job (make score-new)",
         )
     return _read_embeddings(store.version_key(EMBEDDINGS_FILE))
 
@@ -161,12 +171,12 @@ def get_embeddings() -> pd.DataFrame:
 Embeddings = Annotated[pd.DataFrame, Depends(get_embeddings)]
 
 
-def get_openrouter() -> OpenAI:
-    """Return the OpenRouter client; tests override this dependency."""
+def get_openrouter() -> OpenAI | None:
+    """Return the OpenRouter client, or ``None`` without a key; tests override this dependency."""
     return make_client()
 
 
-OpenRouter = Annotated[OpenAI, Depends(get_openrouter)]
+OpenRouter = Annotated[OpenAI | None, Depends(get_openrouter)]
 
 
 def _summary(row: pd.Series) -> dict:
@@ -180,6 +190,30 @@ def _summary(row: pd.Series) -> dict:
             value = value.item()
         fields[field] = value
     return fields
+
+
+def _find_recorded_answer(request: AskRequest, stories: pd.DataFrame) -> AskResponse:
+    """Return the recorded answer to ``request``; a 503 says how to ask anything else.
+
+    Answers were recorded with ``DEFAULT_K`` stories, so another ``k`` has none.
+    """
+    if request.k == DEFAULT_K and store.exists(ANSWERS_FILE):
+        answers = store.read_parquet(ANSWERS_FILE).set_index("question")
+        if request.question in answers.index:
+            recorded = answers.loc[request.question]
+            sources = stories.set_index("id", drop=False).loc[recorded["source_ids"]]
+            return AskResponse(
+                answer=recorded["answer"],
+                sources=[
+                    StorySummary(**_summary(row))
+                    for _, row in label_viral(sources, THRESHOLD).iterrows()
+                ],
+                recorded_at=recorded["recorded_at"],
+            )
+    raise HTTPException(
+        503,
+        "no saved answer to this question: set OPENROUTER_API_KEY and restart the API to ask your own",
+    )
 
 
 @app.get("/")
@@ -240,11 +274,16 @@ def ask(
     scored story, as in ``/stories``: a story exactly 14 days older is left out. Only stories embedded with the current ``EMBED_MODEL`` are
     searched. Any OpenRouter failure (outage, spent credit, moderation) or a reply
     without an answer is a 502; the upstream message is not passed on.
+    Without ``OPENROUTER_API_KEY``, only recorded answers are available.
     """
+    if client is None:
+        return _find_recorded_answer(request, stories)
     # The job keeps embeddings from its own clock (now - 14 days, inclusive), which starts
     # minutes later than this window; stories in that gap have no embedding, so aren't searched.
     window_start = stories["created_at_i"].max() - ASK_WINDOW.total_seconds()
-    current = embeddings.loc[embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]]
+    current = embeddings.loc[
+        embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]
+    ]
     candidates = stories.merge(current, on="id", how="inner", validate="one_to_one")
     is_candidate = (candidates["created_at_i"] > window_start) & (
         candidates["points"] > HIT_THRESHOLD

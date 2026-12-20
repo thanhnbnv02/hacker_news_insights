@@ -1,7 +1,7 @@
 # Web front-end
 
-HN Insights: a small TypeScript app over the API in `api/fast.py`. It is the front end;
-the Streamlit app in `frontend/` is no longer used. The pages, wording and status colours
+HN Insights: a small TypeScript app over the API in `api/fast.py`. It is the main front end;
+the Streamlit app in `frontend/` is an older one over the same API. The pages, wording and status colours
 (Already viral blue, Likely viral green, Not likely viral red) follow the last Streamlit
 version.
 
@@ -17,12 +17,17 @@ No UI framework: plain DOM code, built with Vite.
 ## Run
 
 ```sh
-make run-api   # the API on :8000 (needs OPENROUTER_API_KEY for /ask)
+make run-local # this app and the API together, on the snapshot in sample_data/
+
+make run-api   # or on your own data: the API on :8000 (needs OPENROUTER_API_KEY for /ask)
 make run-web   # this app on :5173; /api is proxied to :8000
 ```
 
 The API sends no CORS headers, so the app always calls `/api` on its own origin: Vite
 forwards it in development, and nginx forwards it in the image (below).
+
+When the newest story is more than 48 h old, the pages say what date the data is from and
+count ages from that story.
 
 ## Test
 
@@ -32,15 +37,15 @@ cd web && npm run build   # type-check and bundle into dist/
 ```
 
 The test files, their fixtures and `nginx/proxy_test.sh` are kept out of git (see
-`.gitignore`), like `tests/` at the repo root, so run them and build the image from a
-checkout that has them.
+`.gitignore`), like `tests/` at the repo root. A clone doesn't have them, so `npm test` finds
+nothing there; the image still builds.
 
 Each `/ask` call spends OpenRouter credit, so the Ask page sends a question only when
 it is asked, and at most once per visit.
 
 ## Deploy (nginx on Cloud Run)
 
-`web/Dockerfile` builds the app (the tests run first; a failure stops the build) and
+`web/Dockerfile` builds the app (tests run first if the checkout has them; a failure stops the build) and
 serves it with nginx, which also forwards an allowlist of API calls to the URL in
 `API_URL`:
 
@@ -54,7 +59,7 @@ Any other method on those paths gets a 405 and any other `/api/...` path a 404, 
 nginx, so the API never sees them. Unknown app paths load `index.html` (client-side routes).
 
 ```sh
-make build-web-local                                   # image hn-web, tests included
+make build-web-local                                   # image hn-web
 make docker-run-web                                    # :8081, forwarding to make run-api
 make docker-run-web WEB_API_URL=https://hn-api-….run.app   # or to the cloud API
 make check-web WEB_URL=http://localhost:8081           # 27 curl checks; ASK=--ask adds one real /ask
