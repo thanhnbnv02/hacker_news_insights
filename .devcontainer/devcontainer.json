@@ -12,8 +12,8 @@
       "extensions": ["ms-python.python", "ms-python.vscode-pylance"]
     }
   },
-  // LightGBM needs OpenMP (libgomp1).
-  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y libgomp1 && pip install --user uv && uv sync --locked --no-dev && cd web && npm ci",
+  // The image already has libgomp1, which LightGBM needs. Skip apt-get: its Yarn source fails signature checks.
+  "postCreateCommand": "pip install --user uv && uv sync --locked --no-dev && cd web && npm ci",
   "postAttachCommand": "make run-local",
   "portsAttributes": {
     "5173": { "label": "Web app", "onAutoForward": "openPreview" },
