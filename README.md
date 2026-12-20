@@ -100,8 +100,8 @@ make run-api
 make run-web
 ```
 
-- **Time:** on a laptop, training took about 2 minutes. The first `make score-new` took about 20, because it explains about
-  16,000 stories. Later runs only score new stories.
+- **Time:** on a laptop, training took about 2 minutes. The first `make score-new` took 23 minutes, because it explains about
+  16,000 stories. Later runs only score new stories. We haven't timed the full download in step 1.
 - **Keep it current:** run `make score-new` daily. Ask HN needs `OPENROUTER_API_KEY` set for both `score-new` and `run-api`.
 - **Your model will differ a little from ours**, because points have changed since we downloaded them.
 - **Training rewrites `card.json`**, which holds the cutoff. To go back to the snapshot's cutoff, run
