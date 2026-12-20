@@ -122,10 +122,7 @@ def render_story_analysis(story):
     shap_values = pd.Series(prediction["shap"], dtype=float)
 
     url = story.get("url")
-    domain = (
-        urlparse(url).netloc.removeprefix("www.")
-        if url else "Text post"
-    )
+    domain = urlparse(url).netloc.removeprefix("www.") if url else "Text post"
 
     if st.button("← Back to stories"):
         st.session_state["predictor_view"] = "list"
@@ -147,9 +144,7 @@ def render_story_analysis(story):
     st.title(story.get("title") or "(Untitled story)")
     st.caption(domain)
 
-    hacker_news_url = (
-        f"https://news.ycombinator.com/item?id={story['id']}"
-    )
+    hacker_news_url = f"https://news.ycombinator.com/item?id={story['id']}"
 
     links = []
     if url:
@@ -239,13 +234,12 @@ def render_story_analysis(story):
         shap_values.abs().sort_values(ascending=False).head(5).index
     )
 
-    top_reasons = pd.DataFrame({
-        "Factor": [
-            readable_feature(feature)
-            for feature in top_factors.index
-        ],
-        "Contribution": top_factors.values,
-    })
+    top_reasons = pd.DataFrame(
+        {
+            "Factor": [readable_feature(feature) for feature in top_factors.index],
+            "Contribution": top_factors.values,
+        }
+    )
 
     max_abs = max(top_reasons["Contribution"].abs().max(), 0.01)
 
@@ -266,8 +260,7 @@ def render_story_analysis(story):
                 f"background:{STATUS_PALETTE['Not likely viral']['accent']};"
             )
 
-        rows.append(
-            f"""
+        rows.append(f"""
             <div style="
                 display:grid;
                 grid-template-columns:minmax(120px, 34%) minmax(100px, 1fr) 65px;
@@ -293,11 +286,9 @@ def render_story_analysis(story):
                     {contribution:+.3f}
                 </div>
             </div>
-            """
-        )
+            """)
 
-    st.html(
-        """
+    st.html("""
         <div style="
             display:grid;
             grid-template-columns:minmax(120px, 34%) minmax(100px, 1fr) 65px;
@@ -312,9 +303,7 @@ def render_story_analysis(story):
             </div>
             <div></div>
         </div>
-        """
-        + "".join(rows)
-    )
+        """ + "".join(rows))
 
     st.caption(
         "These are the model's strongest contributing factors. "
@@ -336,17 +325,14 @@ def render_story_analysis(story):
     with st.expander("Behind the prediction"):
         st.markdown("#### Full feature analysis")
 
-        st.write(
-            "Explore how every feature contributed to the model's output."
-        )
+        st.write("Explore how every feature contributed to the model's output.")
 
-        reasons = pd.DataFrame({
-            "Feature": [
-                readable_feature(feature)
-                for feature in shap_values.index
-            ],
-            "Contribution": shap_values.values,
-        })
+        reasons = pd.DataFrame(
+            {
+                "Feature": [readable_feature(feature) for feature in shap_values.index],
+                "Contribution": shap_values.values,
+            }
+        )
 
         reasons["Direction"] = reasons["Contribution"].apply(
             lambda value: "Higher score" if value > 0 else "Lower score"
@@ -371,7 +357,9 @@ def render_story_analysis(story):
                     "Feature:N",
                     sort=feature_order,
                     title=None,
-                    axis=alt.Axis(labelLimit=350, labelOverlap=False, labelSeparation=0),
+                    axis=alt.Axis(
+                        labelLimit=350, labelOverlap=False, labelSeparation=0
+                    ),
                 ),
                 color=alt.Color(
                     "Direction:N",
@@ -407,9 +395,7 @@ def render_story_analysis(story):
 
         st.markdown("#### All feature contributions")
 
-        all_features = reasons[
-            ["Feature", "Contribution", "Direction"]
-        ].sort_values(
+        all_features = reasons[["Feature", "Contribution", "Direction"]].sort_values(
             "Contribution",
             key=lambda values: values.abs(),
             ascending=False,
@@ -471,9 +457,7 @@ def render_predictor():
     if st.session_state["predictor_view"] == "analysis":
         try:
             with st.spinner("Loading story analysis..."):
-                story = get_story(
-                    st.session_state["selected_story_id"]
-                )
+                story = get_story(st.session_state["selected_story_id"])
         except requests.RequestException:
             st.error("We couldn't load this story's analysis.")
             if st.button("Back to stories"):
@@ -507,15 +491,34 @@ def render_predictor():
 
     summary_cols = st.columns(4, gap="small")
     summary_cards = [
-        ("STORIES (LAST 24H)", f"{len(stories):,}", "#24221E", "Click any title to inspect its score"),
-        ("ALREADY VIRAL", f"{already_viral_count:,}", STATUS_PALETTE["Already viral"]["accent"], "Already crossed 100 points on HN"),
-        ("LIKELY VIRAL", f"{likely_viral_count:,}", STATUS_PALETTE["Likely viral"]["accent"], "At or above 100 points, flagged by the model"),
-        ("NOT LIKELY VIRAL", f"{not_likely_count:,}", STATUS_PALETTE["Not likely viral"]["accent"], "Under 100 pts, below model cutoff"),
+        (
+            "STORIES (LAST 24H)",
+            f"{len(stories):,}",
+            "#24221E",
+            "Click any title to inspect its score",
+        ),
+        (
+            "ALREADY VIRAL",
+            f"{already_viral_count:,}",
+            STATUS_PALETTE["Already viral"]["accent"],
+            "Already crossed 100 points on HN",
+        ),
+        (
+            "LIKELY VIRAL",
+            f"{likely_viral_count:,}",
+            STATUS_PALETTE["Likely viral"]["accent"],
+            "At or above 100 points, flagged by the model",
+        ),
+        (
+            "NOT LIKELY VIRAL",
+            f"{not_likely_count:,}",
+            STATUS_PALETTE["Not likely viral"]["accent"],
+            "Under 100 pts, below model cutoff",
+        ),
     ]
     for col, (eyebrow, value, accent, note) in zip(summary_cols, summary_cards):
         with col:
-            st.html(
-                f"""
+            st.html(f"""
                 <div style="
                     background:#F7F4ED;
                     border:1px solid #DCD5C9;
@@ -535,8 +538,7 @@ def render_predictor():
                         {note}
                     </div>
                 </div>
-                """
-            )
+                """)
 
     # Search and filters on one compact row
     search_col, filter_col, slider_col = st.columns([2.2, 1.3, 1.5], gap="medium")
@@ -573,8 +575,7 @@ def render_predictor():
             key="predictor_score_range",
         )
 
-    st.html(
-        f"""
+    st.html(f"""
         <div style="
             background:#F7F4ED;
             border-left:3px solid {STATUS_PALETTE["Already viral"]["accent"]};
@@ -587,8 +588,7 @@ def render_predictor():
             <strong style="color:{STATUS_PALETTE["Already viral"]["accent"]};">Already viral</strong> stories have already passed <strong>100 points</strong> on Hacker News.
             <strong style="color:{STATUS_PALETTE["Likely viral"]["accent"]};">Likely viral</strong> stories are still at or below 100 points, but the model predicts strong viral potential.
         </div>
-        """
-    )
+        """)
 
     # Global sorting controlled by clickable table headers
     sort_options = {
@@ -603,14 +603,9 @@ def render_predictor():
         st.session_state["predictor_header_ascending"] = False
 
     current_signature = (search, virality_filter, score_range)
-    previous_signature = st.session_state.get(
-        "predictor_filter_signature"
-    )
+    previous_signature = st.session_state.get("predictor_filter_signature")
 
-    if (
-        previous_signature is not None
-        and previous_signature != current_signature
-    ):
+    if previous_signature is not None and previous_signature != current_signature:
         st.session_state["predictor_page"] = 0
 
     st.session_state["predictor_filter_signature"] = current_signature
@@ -638,21 +633,13 @@ def render_predictor():
 
     # Filter by prediction type and observed performance
     if virality_filter == "Already viral":
-        filtered = filtered[
-            (filtered["viral_source"] == "points") & filtered["viral"]
-        ]
+        filtered = filtered[(filtered["viral_source"] == "points") & filtered["viral"]]
     elif virality_filter == "Likely viral":
-        filtered = filtered[
-            (filtered["viral_source"] == "model") & filtered["viral"]
-        ]
+        filtered = filtered[(filtered["viral_source"] == "model") & filtered["viral"]]
     elif virality_filter == "Not likely viral":
-        filtered = filtered[
-            (filtered["viral_source"] == "model") & ~filtered["viral"]
-        ]
+        filtered = filtered[(filtered["viral_source"] == "model") & ~filtered["viral"]]
     elif virality_filter == "Not viral":
-        filtered = filtered[
-            (filtered["viral_source"] == "points") & ~filtered["viral"]
-        ]
+        filtered = filtered[(filtered["viral_source"] == "points") & ~filtered["viral"]]
 
     if filtered.empty:
         st.info("No stories match your search and filters.")
@@ -670,9 +657,11 @@ def render_predictor():
         sort_column,
         ascending=ascending,
         key=(
-            lambda values: values.fillna("").str.casefold()
-            if values.name in ("title", "domain", "prediction")
-            else values
+            lambda values: (
+                values.fillna("").str.casefold()
+                if values.name in ("title", "domain", "prediction")
+                else values
+            )
         ),
     ).reset_index(drop=True)
 
@@ -686,7 +675,7 @@ def render_predictor():
     st.session_state["predictor_page"] = page
 
     start = page * PAGE_SIZE
-    page_stories = filtered.iloc[start:start + PAGE_SIZE].copy()
+    page_stories = filtered.iloc[start : start + PAGE_SIZE].copy()
 
     st.caption(
         f"Showing {start + 1}–{start + len(page_stories)} of "
@@ -749,12 +738,11 @@ def render_predictor():
 
     for column, (label, sort_key) in zip(header_columns, headers):
         with column:
-            active = (
-                st.session_state["predictor_header_sort"] == sort_key
-            )
+            active = st.session_state["predictor_header_sort"] == sort_key
             arrow = (
                 ("↑" if st.session_state["predictor_header_ascending"] else "↓")
-                if active else "↕"
+                if active
+                else "↕"
             )
 
             if st.button(
@@ -769,8 +757,10 @@ def render_predictor():
                     )
                 else:
                     st.session_state["predictor_header_sort"] = sort_key
-                    st.session_state["predictor_header_ascending"] = (
-                        sort_key in ("title", "domain", "prediction")
+                    st.session_state["predictor_header_ascending"] = sort_key in (
+                        "title",
+                        "domain",
+                        "prediction",
                     )
 
                 st.session_state["predictor_page"] = 0
@@ -794,10 +784,12 @@ def render_predictor():
                 width="stretch",
                 type="tertiary",
                 on_click=lambda sid=story_id: (
-                    st.session_state.update({
-                        "selected_story_id": sid,
-                        "predictor_view": "analysis",
-                    })
+                    st.session_state.update(
+                        {
+                            "selected_story_id": sid,
+                            "predictor_view": "analysis",
+                        }
+                    )
                 ),
             )
 

@@ -244,7 +244,9 @@ def ask(
     # The job keeps embeddings from its own clock (now - 14 days, inclusive), which starts
     # minutes later than this window; stories in that gap have no embedding, so aren't searched.
     window_start = stories["created_at_i"].max() - ASK_WINDOW.total_seconds()
-    current = embeddings.loc[embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]]
+    current = embeddings.loc[
+        embeddings["embed_model"] == EMBED_MODEL, ["id", "embedding"]
+    ]
     candidates = stories.merge(current, on="id", how="inner", validate="one_to_one")
     is_candidate = (candidates["created_at_i"] > window_start) & (
         candidates["points"] > HIT_THRESHOLD

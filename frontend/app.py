@@ -13,7 +13,6 @@ if _REPO_ROOT not in sys.path:
 from frontend.chatbot import ask
 from frontend.predictor import STATUS_PALETTE, render_predictor
 
-
 st.set_page_config(
     page_title="HN Insights | Predicting Virality",
     page_icon="📈",
@@ -62,16 +61,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-predictor_tab, score_tab, chatbot_tab = st.tabs(
-    ["Predict", "How it works", "Ask HN"]
-)
+predictor_tab, score_tab, chatbot_tab = st.tabs(["Predict", "How it works", "Ask HN"])
 
 with predictor_tab:
     render_predictor()
 
 with score_tab:
-    st.html(
-        """
+    st.html("""
         <div style="padding: 0.5rem 0 0.85rem;">
             <h2 style="font-size: 1.85rem; font-weight: 700;
                        letter-spacing: -0.8px; color: #24221E;
@@ -84,14 +80,12 @@ with score_tab:
                 scores new stories before the votes roll in.
             </p>
         </div>
-        """
-    )
+        """)
 
     col_score, col_status, col_why = st.columns(3, gap="medium")
 
     with col_score:
-        st.html(
-            f"""
+        st.html(f"""
             <div style="
                 background: #F7F4ED;
                 border: 1px solid #DCD5C9;
@@ -122,8 +116,7 @@ with score_tab:
                     Ranks viral signals from the headline, site, timing &amp; author.
                 </div>
             </div>
-            """
-        )
+            """)
 
     with col_status:
         status_rows = "".join(
@@ -138,8 +131,7 @@ with score_tab:
                 ("Not likely viral", "Predicted to stay &le; 100"),
             ]
         )
-        st.html(
-            f"""
+        st.html(f"""
             <div style="
                 background: #F7F4ED;
                 border: 1px solid #DCD5C9;
@@ -156,12 +148,10 @@ with score_tab:
                     {status_rows}
                 </div>
             </div>
-            """
-        )
+            """)
 
     with col_why:
-        st.html(
-            """
+        st.html("""
             <div style="
                 background: #F7F4ED;
                 border: 1px solid #DCD5C9;
@@ -187,8 +177,7 @@ with score_tab:
                     </div>
                 </div>
             </div>
-            """
-        )
+            """)
 
 SUGGESTED_QUESTIONS = [
     "For the viral posts, what are their common topics?",
@@ -229,9 +218,7 @@ def show_answer(question: str) -> None:
     st.markdown(body["answer"])
 
     sources = body.get("sources", [])
-    st.caption(
-        f"Answered in {elapsed:.1f} seconds from {len(sources)} stories."
-    )
+    st.caption(f"Answered in {elapsed:.1f} seconds from {len(sources)} stories.")
 
     if not sources:
         return
@@ -239,19 +226,20 @@ def show_answer(question: str) -> None:
     st.subheader("Stories it drew from, most similar first")
 
     source_table = pd.DataFrame(sources)
-    table = pd.DataFrame({
-        "Title": source_table["title"].fillna("(Untitled)"),
-        "Discussion": (
-            "https://news.ycombinator.com/item?id="
-            + source_table["id"].astype(str)
-        ),
-        "Link": source_table["url"],
-        "Points": source_table["points"],
-        "Posted": pd.to_datetime(
-            source_table["created_at_i"], unit="s", utc=True
-        ).dt.strftime("%d %b %H:%M UTC"),
-        "Viral by": source_table["viral_source"],
-    })
+    table = pd.DataFrame(
+        {
+            "Title": source_table["title"].fillna("(Untitled)"),
+            "Discussion": (
+                "https://news.ycombinator.com/item?id=" + source_table["id"].astype(str)
+            ),
+            "Link": source_table["url"],
+            "Points": source_table["points"],
+            "Posted": pd.to_datetime(
+                source_table["created_at_i"], unit="s", utc=True
+            ).dt.strftime("%d %b %H:%M UTC"),
+            "Viral by": source_table["viral_source"],
+        }
+    )
 
     st.dataframe(
         table,

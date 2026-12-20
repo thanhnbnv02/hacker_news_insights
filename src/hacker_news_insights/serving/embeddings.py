@@ -193,4 +193,3 @@ def refresh_embeddings(
     ).astype(EMBEDDING_DTYPES)
     logger.info("embedded %d stories with %s", len(new), EMBED_MODEL)
     return merge_embeddings(embeddings, new, window_start)
-
